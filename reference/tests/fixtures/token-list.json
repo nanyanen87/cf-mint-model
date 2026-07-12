@@ -21,7 +21,7 @@
     "not_before": "2026-07-11T03:15:00Z",
     "expires_on": "2026-07-11T04:15:00Z",
     "condition": {
-      "request.ip": {
+      "request_ip": {
         "in": ["__EGRESS_IP__/32"]
       }
     },

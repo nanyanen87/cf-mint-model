@@ -1,31 +1,43 @@
 [
   {
-    "action": {"type": "create", "time": "2026-07-11T03:15:00Z", "description": "Create API token"},
+    "action": {"type": "create", "time": "2026-07-11T03:15:00Z", "description": "Create API token", "result": "success"},
     "resource": {"type": "api_token", "product": "tokens"},
     "actor": {
-      "type": "api_token",
-      "token_id": "root00000000000000000000000000cc",
-      "token_name": "svc:cf-mint-root",
-      "email": "",
-      "ip_address": "__EGRESS_IP__"
+      "type": "account",
+      "context": "api_token",
+      "id": "0123456789abcdef0123456789abcdef",
+      "ip_address": "__EGRESS_IP__",
+      "token": {"id": "root00000000000000000000000000cc", "name": "svc:cf-mint-root"}
     }
   },
   {
-    "action": {"type": "create", "time": "2026-07-12T09:40:00Z", "description": "Create API token"},
+    "action": {"type": "create", "time": "2026-07-12T09:40:00Z", "description": "Create API token", "result": "success"},
     "resource": {"type": "api_token", "product": "tokens"},
     "actor": {
       "type": "user",
-      "token_id": "rogue0000000000000000000000000cc",
-      "token_name": "unexpected-token",
+      "context": "dash",
+      "id": "user0000000000000000000000000000",
       "email": "someone@example.com",
       "ip_address": "__EGRESS_IP2__"
     }
   },
   {
-    "action": {"type": "add", "time": "2026-07-12T10:05:00Z", "description": "Member added to account"},
+    "action": {"type": "create", "time": "2026-07-12T09:55:00Z", "description": "Create API token", "result": "success"},
+    "resource": {"type": "api_token", "product": "tokens"},
+    "actor": {
+      "type": "account",
+      "context": "api_token",
+      "id": "0123456789abcdef0123456789abcdef",
+      "ip_address": "__EGRESS_IP2__",
+      "token": {"id": "rogue0000000000000000000000000cc", "name": "unexpected-token"}
+    }
+  },
+  {
+    "action": {"type": "add", "time": "2026-07-12T10:05:00Z", "description": "Member added to account", "result": "success"},
     "resource": {"type": "member", "product": "members"},
     "actor": {
       "type": "user",
+      "context": "dash",
       "email": "owner@example.com",
       "ip_address": "__EGRESS_IP2__"
     }
