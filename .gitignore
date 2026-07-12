@@ -1,0 +1,20 @@
+# Local configuration (holds your real account/zone ids) — never commit.
+config.local.sh
+reference/config.local.sh
+
+# Your real ledger — the sample is committed, yours is not.
+ledger.yaml
+reference/ledger.yaml
+
+# Minted env files (may contain raw token values). These are meant to be trashed
+# right after use; make sure they never get committed.
+*.env
+!*.example.env
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+*.swp

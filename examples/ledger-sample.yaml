@@ -1,0 +1,90 @@
+# ledger-sample.yaml — a fictional example ledger.
+#
+# The ledger is the single source of truth: "a key that is not in the ledger must
+# not exist." Values are NEVER written here (they live in a secret store / vault).
+# Every entry below is invented for illustration.
+#
+# Schema per entry:
+#   <logical-id>:              # prefix: human: / svc: / infra:
+#     provider: <name>
+#     purpose:  one line: what this credential is for
+#     scope:    the permission range (keep it minimal)
+#     kind:     long-lived | short-lived | human-login | keyless
+#     expires_on: YYYY-MM-DD | none
+#     stored_at: <where the value lives>   # e.g. keychain / secrets/<provider>.yaml / vault
+#     notes:    optional
+#
+# The audit (reference/cf-audit.py) treats every top-level `xxx:` key here as an
+# allowed token name and reconciles it against the provider's live token list.
+
+# --- Tier 1: Cloudflare mint model -----------------------------------------
+
+svc:cf-mint-root:
+  provider: cloudflare
+  purpose: mint short-lived leaf tokens via API (issuance-only root)
+  scope: Account API Tokens:Edit only (cannot touch resources)
+  kind: long-lived
+  expires_on: 2026-12-31
+  stored_at: keychain (service: cf-mint-root)
+  notes: >
+    Crown-grade. Account-owned. Issue the audit token BEFORE this one so the
+    detection net exists before minting begins. Steal-impact: attacker can cast
+    arbitrary leaves -> mitigated by the daily audit flagging any non-mint token.
+
+svc:cf-audit-readonly:
+  provider: cloudflare
+  purpose: read-only audit of the token list + audit log (detection net)
+  scope: read-only (token list, audit log)
+  kind: long-lived
+  expires_on: 2026-12-31
+  stored_at: keychain (service: cf-audit-readonly)
+  notes: Read-only by design; a theft cannot mutate anything.
+
+svc:cf-app-r2-write:
+  provider: cloudflare
+  purpose: standing R2 read/write for an app that backs up to a bucket nightly
+  scope: R2 read/write on bucket "example-app-data" only
+  kind: long-lived
+  expires_on: 2026-10-01
+  stored_at: secrets/cloudflare.yaml
+  notes: Minted in standing mode; name = this logical id. Rotate at expiry.
+
+# Ephemeral `mint:*` leaves are intentionally ABSENT from the ledger. They carry
+# TTL <= 1h + an egress-IP /32 pin and are tracked by the audit purely by their
+# name convention (mint:<recipe>:<timestamp>), not by a ledger entry. That is the
+# "evaporation" model.
+
+infra:cf-account:
+  provider: cloudflare
+  purpose: the Cloudflare account itself (the asset, not a token)
+  scope: n/a
+  kind: keyless
+  expires_on: none
+  stored_at: n/a
+  notes: Account id lives in config.local.sh (env), never in this file.
+
+# --- Tier 2: standing token + expiry monitoring ----------------------------
+
+svc:github-ci-deploy:
+  provider: github
+  purpose: fine-grained PAT for a CI deploy job
+  scope: contents:read on one repo
+  kind: long-lived
+  expires_on: 2026-09-15
+  stored_at: secrets/github.yaml
+  notes: >
+    Tier 2 — GitHub's issuance/audit APIs are weak, so no mint is built here.
+    Standing token + expiry monitoring instead.
+
+# --- Human login (registered here, governed elsewhere) ---------------------
+
+human:example-registrar:
+  provider: example-registrar
+  purpose: domain registrar dashboard login
+  scope: account owner
+  kind: human-login
+  expires_on: none
+  stored_at: vault
+  notes: >
+    Governed by the human-auth system (vault + recovery kit), not by this ADR.
+    Registered here only so the ledger is a complete index.
