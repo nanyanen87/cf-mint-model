@@ -73,6 +73,17 @@ Invariants (account-agnostic): **record before issuing / provider-side token nam
 ledger logical id / service tokens are Account-owned and not tied to a person /
 `expires_on` required / values are never written to the ledger.**
 
+**Which half of the harness is genuinely load-bearing** (be honest about it):
+
+- *Layer 1 — reconcile the live token list against the ledger.* This has **no CF
+  substitute**: only you know the intended logical-id set, so "live tokens − ledger
+  = unknown" cannot be expressed as a provider-side rule. This is the core value.
+- *Layer 2 — scan the audit log for high-risk operations and token-create actor.*
+  This is **replaceable by CF-native machinery** — Audit Logs v2 filters, or
+  Logpush → your SIEM with alerting there. The reference implements it inline only
+  because this is a **zero-infra, single-user** posture (no SIEM to run, no server
+  to keep up); a multi-actor org should route layer 2 through Logpush/SIEM instead.
+
 ### 3. Growth model: roots may grow linearly; what must not grow is the *kinds* of mechanism
 
 - The count of roots scales with the number of Tier-1 providers. **Accept this** —
@@ -137,9 +148,11 @@ mis-allocation where only one side ever improves.
   standing tokens into one root, but that root is a crown: keychain storage,
   expiry, a detection net, and a lockout runbook are all still on you. "Fewer
   tokens" is not "no duty".
-- **CF permits privilege escalation at token creation**, which is exactly what lets
-  a narrow root cast a broad leaf — and also exactly why a stolen root is dangerous.
-  The IP pin, short TTL, and the read-before-write audit ordering are the
+- **CF permits privilege escalation at token creation** (verified against the live
+  CF API on 2026-07-11: a root scoped to `Account API Tokens:Edit` only successfully
+  minted an R2 read/write leaf and that leaf then worked), which is exactly what
+  lets a narrow root cast a broad leaf — and also exactly why a stolen root is
+  dangerous. The IP pin, short TTL, and the read-before-write audit ordering are the
   mitigations, not a proof of safety.
 - **Detection only covers what the audit token can see.** If some tokens are owned
   by a user rather than the account (or live outside the audited scope), they sit

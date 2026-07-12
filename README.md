@@ -38,6 +38,11 @@ Because a leaf is short-lived, IP-bound, and detectable by name, writing it into
 ledger would add custodial work for a thing that is already gone. So it isn't
 written down — it evaporates.
 
+> Note on originality: the TTL and the client-IP condition are **native Cloudflare
+> token features**, not something this repo invents. The novel part is the
+> governance side — *not writing the leaf down* and detecting the whole `mint:*`
+> name-family in one daily reconcile — not the expiry/IP mechanics themselves.
+
 ### 2. Compression to one root + one audit — and the ordering rule
 
 The model compresses "many standing tokens" into **one mint root** (scope:
@@ -77,6 +82,8 @@ reference/
   cf-audit.sh                       thin wrapper: reads the token, runs cf-audit.py
   cf_mint_policy.py                 shared constants + the recipe policy definitions
   config.example.sh                 copy to config.local.sh and fill in
+  tests/test_schema.py              offline self-test: pins the CF JSON shapes the
+                                    detector parses (run: python3 tests/test_schema.py)
 examples/
   ledger-sample.yaml                a fictional ledger showing the schema
   agent-skill/SKILL.md              wiring the discipline into an AI coding agent
@@ -91,6 +98,9 @@ cp config.example.sh config.local.sh
 source config.local.sh
 
 # store your two long-lived tokens in the OS keychain (macOS example):
+#   mint root  scope: API Tokens:Edit only
+#   audit      scope: API Tokens Read + Account Settings Read (the latter is what
+#              the Audit Logs v2 API requires)
 #   security add-generic-password -s cf-mint-root     -a cf -w
 #   security add-generic-password -s cf-audit-readonly -a cf -w
 
@@ -100,6 +110,10 @@ python3 cf-mint.py r2-write --bucket example-app-data \
 
 # run the daily audit (exits non-zero + alerts on anything unrecognized):
 sh cf-audit.sh
+
+# run the offline schema self-test (no network; asserts the detector still parses
+# CF's token-list and Audit Logs v2 shapes — guards against silent fail-open):
+python3 tests/test_schema.py
 ```
 
 ## What this is NOT
@@ -118,6 +132,10 @@ sh cf-audit.sh
   detection net, and a lockout runbook are all still your responsibility. If you
   want that duty gone entirely, prefer a platform keyless mechanism (OIDC / Workers
   Builds) over holding a root at all — the ADR says so explicitly.
+- **It assumes IPv4 egress.** The leaf IP pin is written as a single `/32`, so if
+  the machine that mints (and then uses) a leaf reaches Cloudflare over IPv6, the
+  pin will not match and the token will not work. Adapt `current_ip()` and the
+  audit's `/32` check for IPv6 (`/128`) if that is your environment.
 
 ## License
 

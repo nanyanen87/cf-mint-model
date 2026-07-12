@@ -6,6 +6,12 @@ mint root (scope: "Account API Tokens:Edit" only, held in the OS keychain) is
 used to API-mint whatever token you actually need. Cloudflare permits privilege
 escalation at token-creation time, so a narrow root can cast a broader leaf.
 
+Ordering honesty: this minter issues the token first and then prints the ledger
+row (issue-then-record), which is the reverse of the ADR's "record before issuing"
+invariant. That gap is closed by design within a day: layer-1 detection (live token
+list − ledger) flags any token that never made it into the ledger, so a forgotten
+standing entry surfaces at the next daily audit rather than never.
+
 Two modes:
   standing   long-lived (default 183d), name = logical id (svc:...), recorded in
              the ledger. No IP restriction.
@@ -142,7 +148,12 @@ def cmd_r2_write(args):
 
 def cmd_deploy_bootstrap(args):
     """One-shot bring-up of a new app's CF resources through a single short-lived
-    leaf (TTL<=1h, IP /32, ledger-less = evaporates). Two policies, each permission
+    leaf (TTL<=1h, IP /32, ledger-less = evaporates).
+
+    For CI, prefer keyless (Workers Builds / OIDC / the git integration) over
+    minting any token at all; this recipe is for local / non-CI first-run use.
+
+    Two policies, each permission
     mapping 1:1 to a command in the first-run wrangler sequence (no over-scoping):
       account: D1 Write (d1 create/execute --remote) / Workers Scripts Write
                (deploy, secret put) / Workers R2 Storage Write (bucket create, CORS)
@@ -194,6 +205,8 @@ def cmd_worker_deploy(args):
     """Short-lived leaf (TTL<=1h, IP /32, ledger-less) whose only permission is
     workers_scripts_write (account resource), to `wrangler deploy` a set of
     assets-only static Workers from your laptop instead of wiring Workers Builds.
+    For CI deploys, prefer keyless (Workers Builds / OIDC) over this recipe; it is
+    for local / non-CI use.
     This permission cannot be scoped to a single Worker: it grants create /
     overwrite / delete over EVERY Worker script in the account. Short TTL + IP /32
     is what keeps it acceptable; a standing mode is deliberately not offered.

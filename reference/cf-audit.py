@@ -158,7 +158,9 @@ def validate_mint_token(t, rules):
             problems.append(f"bad not_before/expires_on format: {not_before} / {expires_on}")
 
     cond = t.get("condition") or {}
-    ips = ((cond.get("request_ip") or {}).get("in")) or []
+    # CF's real condition key is dotted ("request.ip"); it must match the key
+    # cf-mint.py writes at issuance (create_token: condition = {"request.ip": ...}).
+    ips = ((cond.get("request.ip") or {}).get("in")) or []
     if len(ips) != 1:
         problems.append(f"IP pin should be exactly 1 egress IP but is {len(ips)}: {ips}")
     else:
@@ -231,10 +233,11 @@ def audit_logs(logs, mint_root_id):
         hay = (desc + " " + rtype).lower()
 
         if product == "tokens" and act.get("type") == "create":
-            actor_token = actor.get("token") or {}
-            actor_token_id = actor_token.get("id")
+            # Audit Logs v2 exposes the acting token flat on the actor
+            # (actor.token_id / actor.token_name), not nested under actor.token.
+            actor_token_id = actor.get("token_id")
             if mint_root_id is None or actor_token_id != mint_root_id:
-                who = actor.get("email") or actor_token.get("name") or actor.get("type") or "?"
+                who = actor.get("email") or actor.get("token_name") or actor.get("type") or "?"
                 bad_token_creates.append(
                     f"- {act.get('time', '')[:19]} actor={who}(token_id={actor_token_id}): "
                     f"token created by something other than the mint root")

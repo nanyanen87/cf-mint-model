@@ -37,6 +37,9 @@ PG = {
 
 ACCOUNT_RESOURCE = f"com.cloudflare.api.account.{ACCOUNT_ID}"
 ZONE_RESOURCE_DEFAULT = f"com.cloudflare.api.account.zone.{ZONE_ID_DEFAULT}"
+# The `_default_` segment is R2's default jurisdiction. Buckets created in the EU
+# or FedRAMP jurisdictions carry a different segment (e.g. `_eu_`), so adjust this
+# regex (and the resource cf-mint.py writes) if you use a non-default jurisdiction.
 R2_BUCKET_RESOURCE_RE = re.compile(
     r'^com\.cloudflare\.edge\.r2\.bucket\.' + re.escape(ACCOUNT_ID) + r'_default_[A-Za-z0-9_-]+$')
 

@@ -34,7 +34,8 @@ svc:cf-mint-root:
 svc:cf-audit-readonly:
   provider: cloudflare
   purpose: read-only audit of the token list + audit log (detection net)
-  scope: read-only (token list, audit log)
+  scope: API Tokens Read + Account Settings Read (Account Settings Read is what the
+    Audit Logs v2 API requires); read-only by design
   kind: long-lived
   expires_on: 2026-12-31
   stored_at: keychain (service: cf-audit-readonly)
