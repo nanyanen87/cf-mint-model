@@ -1,12 +1,11 @@
 #!/bin/sh
-# Reconcile the live CF token list against the ledger, and scan the audit log for
-# high-risk account operations. Flags a token that is not a ledger logical id
-# (tokens named `mint:` are skipped here; the mint watcher is cf-mint-watch.sh).
-# Uses a read-only token (from the OS keychain) so a theft cannot mutate anything.
-# Alerts (webhook + non-zero exit) only on a finding; silent when clean.
-# Run: manually, or on a daily schedule (launchd/cron; on a server is ideal).
+# A daily account check: reconcile the token list against the ledger, and list
+# audit-log events matching a keyword filter. See README.md in this folder.
+# A separate tool; not part of the mint model.
+# Uses a read-only token (from the OS keychain). Posts (webhook + non-zero exit)
+# only when there is something to report.
 #
-# Config comes from the environment (source config.local.sh first):
+# Config comes from the environment:
 #   CF_ACCOUNT_ID    required
 #   CF_LEDGER        required (path to ledger.yaml)
 #   CF_AUDIT_KEYCHAIN  keychain service holding the read-only token (default cf-audit-readonly)
@@ -14,7 +13,7 @@
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
-: "${CF_ACCOUNT_ID:?set CF_ACCOUNT_ID (see config.example.sh)}"
+: "${CF_ACCOUNT_ID:?set CF_ACCOUNT_ID }"
 : "${CF_LEDGER:?set CF_LEDGER (path to your ledger.yaml)}"
 KEYCHAIN="${CF_AUDIT_KEYCHAIN:-cf-audit-readonly}"
 

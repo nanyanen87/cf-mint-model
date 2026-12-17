@@ -1,7 +1,7 @@
 # cf-mint-model — configuration template.
 #
 # Copy this file to `config.local.sh`, fill in the values, and `source config.local.sh`
-# before running cf-mint.py, cf-mint-watch.sh or cf-audit.sh. `config.local.sh` is gitignored.
+# before running cf-mint.py or cf-mint-watch.sh. `config.local.sh` is gitignored.
 #
 # Every value below is read from the environment by both the Python and shell scripts,
 # so there are no account identifiers hardcoded anywhere in this repo.
@@ -10,9 +10,6 @@
 
 # Your Cloudflare account id (Dashboard -> account home -> "Account ID").
 export CF_ACCOUNT_ID=""
-
-# Path to your ledger file (see ../examples/ledger-sample.yaml for the schema).
-export CF_LEDGER="./ledger.yaml"
 
 # --- Recipe-specific --------------------------------------------------------
 
@@ -29,10 +26,9 @@ export CF_MINT_ROOT_KEYCHAIN="cf-mint-root"     # scope: API Tokens:Edit only
 export CF_AUDIT_KEYCHAIN="cf-audit-readonly"    # scope: read-only (token list + audit log)
 
 # --- Notifications (optional) ----------------------------------------------
-# Webhook for the watcher's stream and the audit's alerts. Any endpoint that accepts a JSON body of the shape
-# {"content": "..."} works (Discord and Slack-compatible incoming webhooks do).
-# cf-audit.sh prints to stdout only when this is empty; cf-mint-watch.sh needs it
-# unless DRY_RUN=1.
+# Webhook for the watcher's stream. Any endpoint that accepts a JSON body of the
+# shape {"content": "..."} works (Discord and Slack-compatible incoming webhooks
+# do). cf-mint-watch.sh needs it unless DRY_RUN=1.
 export CF_NOTIFY_WEBHOOK=""
 
 # Token id of the mint root (the 32-hex id, not the name). The watcher decides

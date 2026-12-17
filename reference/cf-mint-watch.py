@@ -5,8 +5,7 @@ The mint root can create, update and delete tokens. The mint model rests on two
 things: a token can be constrained (permissions, expiry, source IP) when it is
 created, and Cloudflare keeps a record of the creation. So this watches that
 record — the token events in Audit Logs v2 — and posts each one to a channel a
-human reads. It has nothing to do with the ledger (the ledger reconcile is
-cf-audit.py).
+human reads. It has nothing to do with the ledger.
 
 - It reads every event with product=tokens except reads (action type "view").
   Event types it does not know are posted too.
@@ -18,6 +17,8 @@ cf-audit.py).
   by name. Update MINT_ROOT_ID when the root is re-issued.
 - An event is recorded as posted only after the post succeeds. On failure it is
   posted again on the next run.
+- While it cannot read the record it says so, and says so again every hour until
+  it can read again: a watcher that has stopped must not look like a quiet one.
 - From the request/response bodies of update/delete records, only the name and
   the id are used: a token value appearing there cannot be ruled out. The target
   token is re-read instead and its current contents are shown.
@@ -45,6 +46,7 @@ from cf_mint_policy import EPHEMERAL_LEAF_RULES, PG  # noqa: E402
 LOOKBACK_HOURS = 24      # re-read this much every run; absorbs the delay before an event appears in the log
 SEEN_KEEP_HOURS = 26     # remember posted event ids this long (longer than LOOKBACK)
 MAX_LOG_PAGES = 20
+FAIL_REPOST_MINUTES = 60  # while the record cannot be read, say so again this often
 UTC = datetime.timezone.utc
 
 
@@ -332,7 +334,13 @@ def load_state(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
-        return {"seen": {}, "failing": False}
+        return {"seen": {}}
+
+
+def failure_post_due(state, now):
+    """While the record cannot be read: is it time to say so (again)?"""
+    last = parse_ts(state.get("fail_posted_at"))
+    return last is None or now - last >= datetime.timedelta(minutes=FAIL_REPOST_MINUTES)
 
 
 def save_state(path, state):
@@ -370,12 +378,17 @@ def main():
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def fail(msg):
-        # Post once on entering the cannot-read state (not every few minutes).
+        # Say so on entering the cannot-read state, and again every
+        # FAIL_REPOST_MINUTES for as long as it lasts.
         print(f"{stamp} {msg}")
-        if not dry and not state.get("failing"):
-            if post(webhook, f"CHECK  cf-mint-watch: the watcher cannot read the record — {msg}"):
-                state["failing"] = True
         if not dry:
+            since = state.setdefault("failing_since", stamp)
+            if failure_post_due(state, now):
+                lasted = now - (parse_ts(since) or now)
+                how_long = f" for {fmt_dur(lasted)}" if lasted >= datetime.timedelta(minutes=1) else ""
+                if post(webhook, f"CHECK  cf-mint-watch: the watcher cannot read the record{how_long}; "
+                                 f"token events are not being checked — {clean(msg, 300)}"):
+                    state["fail_posted_at"] = stamp
             state["last_run"] = stamp
             save_state(state_path, state)
         sys.exit(2)
@@ -392,7 +405,7 @@ def main():
         fail(f"audit log API failed: {err}")
 
     msgs = []
-    if state.get("failing"):
+    if state.get("fail_posted_at"):
         msgs.append("cf-mint-watch: the watcher can read the record again")
 
     seen = state.get("seen", {})
@@ -423,7 +436,9 @@ def main():
     for e in new:
         seen[e["id"]] = (e.get("action") or {}).get("time") or stamp
     state["seen"] = {k: v for k, v in seen.items() if v >= keep_from}
-    state["failing"] = False
+    state.pop("failing_since", None)
+    state.pop("fail_posted_at", None)
+    state.pop("failing", None)  # key used by earlier versions
     state["last_run"] = stamp
     save_state(state_path, state)
 

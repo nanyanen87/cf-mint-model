@@ -3,7 +3,7 @@
 # Cloudflare audit log and posts each one to a webhook. A creation is checked
 # against the recipe definitions (cf_mint_policy.py) and marked OK / CHECK; a
 # human reads the stream. Uses the read-only token from the OS keychain. It has
-# nothing to do with the ledger (that is cf-audit.sh).
+# nothing to do with the ledger.
 # Run: every 5 minutes on a schedule (launchd/cron). DRY_RUN=1 prints instead of posting.
 #
 # Config comes from the environment (source config.local.sh first):

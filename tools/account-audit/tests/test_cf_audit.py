@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
-"""Self-test for cf-audit.py: pins the Cloudflare JSON shapes the ledger reconcile
-and the high-risk scan parse.
+"""Self-test for cf-audit.py (offline; plain asserts, no pytest needed).
 
-Run: python3 reference/tests/test_schema.py   (plain asserts; no pytest needed)
-
-The fixtures pin the shapes of GET /tokens and /logs/audit verified against live
-responses on 2026-07-13, and assert the reconcile and the high-risk scan actually
-fire on them. The check of mint tokens against the recipes is tested in
-test_cf_mint_watch.py.
+Run: python3 tools/account-audit/tests/test_cf_audit.py
 """
 import importlib.util
 import json
@@ -52,29 +46,34 @@ def main():
     tokens = load("token-list.json")
     logs = load("audit-log.json")
 
-    # 1) a structurally high-risk op (member add) is flagged.
-    members = [e for e in logs if e["resource"].get("product") == "members"]
-    risk_alerts = cf_audit.audit_logs(members)
-    assert any("high-risk" in a for a in risk_alerts), f"risk op not flagged: {risk_alerts}"
+    # 1) the keyword filter lists an event whose type contains a listed word
+    #    (member added), and nothing else.
+    alerts = cf_audit.audit_logs(logs)
+    assert len(alerts) == 1 and "Member added" in alerts[0], alerts
+    assert alerts[0].count("\n") == 1, alerts
 
-    # 2) token events are not looked at here (cf-mint-watch.py posts them).
-    token_events = [e for e in logs if e["resource"].get("product") == "tokens"]
-    assert token_events and cf_audit.audit_logs(token_events) == []
-
-    # 3) reconcile: a mint token (name starts with mint:) is skipped; a standing
-    #    token that is not in the ledger is flagged.
+    # 2) reconcile: a token that lives longer than 1h (or has no expiry) and is
+    #    not a ledger logical id is reported, whatever its name. A token that
+    #    expires within 1h of its start is not.
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as lf:
-        lf.write("svc:cf-mint-root:\nsvc:cf-audit-readonly:\n")
+        lf.write("svc:in-the-ledger:\n")
         ledger_path = lf.name
     try:
-        alerts = cf_audit.audit_tokens(tokens, ledger_path)
-        assert any("rogue-standing-token" in a for a in alerts), f"unknown token not flagged: {alerts}"
-        assert any("svc:some-forgotten-token" in a for a in alerts), f"unregistered svc token not flagged: {alerts}"
-        assert not any("mint:" in a for a in alerts), f"mint token leaked into the reconcile: {alerts}"
+        (alert,) = cf_audit.audit_tokens(tokens, ledger_path)
+        assert "svc:in-the-ledger" not in alert, alert
+        assert "svc:some-forgotten-token" in alert and "no expiry" in alert, alert
+        assert "short-lived-any-name" not in alert, alert
+        assert "mint:r2-example-data:20260713T020000Z" in alert, alert   # a name is not a pass
+        assert "issued-on-only" in alert, alert                          # start falls back to issued_on
+
+        # a name cannot add lines to the message or mention anyone
+        evil = [{"id": "e" * 32, "name": "x\n- fake line @" + "everyone", "status": "active"}]
+        (alert,) = cf_audit.audit_tokens(evil, ledger_path)
+        assert len(alert.split("\n")) == 2 and "@" not in alert, alert
     finally:
         os.unlink(ledger_path)
 
-    print("test_schema: OK")
+    print("test_cf_audit: OK")
 
 
 if __name__ == "__main__":

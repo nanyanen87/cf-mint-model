@@ -12,7 +12,6 @@ the measurements this page leans on are in [`../記録/`](../記録/).
 | **recipes** | The fixed set of leaves the mint may create: for each use, which permissions on which resources. The minter and the watcher read the same definitions. |
 | **minter** | A script that uses the root to create a leaf from a recipe: lifetime ≤ 1h, restricted to the current egress IP as a `/32`, named `mint:<recipe>:<timestamp>`. A leaf is not written to the ledger. |
 | **watcher** | A script that, every 5 minutes, reads the token events in the provider's audit log and posts each one to a channel a human reads, marked OK or CHECK. |
-| **ledger reconcile** | A separate daily job for long-lived tokens. It is not part of the mint. |
 
 ## How a piece of work gets its key
 
@@ -56,8 +55,10 @@ the provider keeps a record of the creation. The watcher watches that record.
   and shows its current contents instead.
 - Every message carries the token's state at re-read time.
 - An event counts as posted only after the post succeeds; otherwise it is posted
-  again on the next run. When the watcher cannot read the log it says so once, and
-  once more when it can read again.
+  again on the next run.
+- While the watcher cannot read the log it says so, and says so again every hour
+  until it can read again. A watcher that has stopped must not look like a quiet
+  one.
 
 The watcher does not consult the ledger. A leaf is not in the ledger, so the thing
 to check it against is the recipe.
@@ -66,17 +67,20 @@ Two shapes in live responses differ from Cloudflare's write schema and API docs,
 and the watcher reads the live shapes
 ([measured 2026-07-13](../記録/2026-07-13-read-shapes-differ-from-docs.md)).
 
-## What the ledger reconcile does
+## What is not part of the mint
 
-Daily, with the same read-only token:
+The mint's two long-lived tokens are ordinary long-lived tokens, and long-lived
+tokens are kept in a ledger. Checking the account's token list against that ledger
+is a separate job with a separate tool
+([`tools/account-audit/`](../../tools/account-audit/README.md)); it runs daily and
+has nothing to do with leaves. Its rule is by lifetime, not by name: a token that
+lives longer than 1h, or has no expiry, must be in the ledger, whatever it is
+called. So a long-lived token created under a `mint:` name is reported there every
+day, as well as being marked CHECK by the watcher when it is created.
 
-- token list − ledger logical ids = unknown tokens → alert. Tokens whose name
-  starts with `mint:` are skipped here; their creation was already posted by the
-  watcher, including one created under a forged `mint:` name.
-- a scan of the audit log for structurally high-risk account operations (member,
-  role, ownership, billing, 2FA).
-
-It is silent when healthy.
+The same tool also lists audit-log events that match a keyword filter (member,
+role, billing ...). That is a filter, not a judgement, and is not part of the mint
+either.
 
 ## Expiry removes the permission, not the token
 
@@ -111,9 +115,6 @@ implementation (bash, not published). What it has that the reference here does n
   the root is read only for the actual delete. The watcher remembers the leaves it
   saw created, and posts the root deleting them after expiry as cleanup, in one
   OK message.
-- **A name is not a pass.** In that deployment's ledger reconcile, a `mint:`
-  token is skipped only if its expiry is within the hour (or past); a `mint:`
-  name with no expiry or a longer one is treated as a standing token.
 - **Gaps.** The watcher reads from the last time it finished posting, so events
   from a period when it was down are still read, up to a limit; beyond the limit
   it reports the unread range as CHECK.
@@ -135,13 +136,13 @@ implementation (bash, not published). What it has that the reference here does n
 - The leaf's IP restriction is a single IPv4 `/32`. A machine that reaches
   Cloudflare over IPv6 cannot use the leaf as written.
 - The watcher posts; a human has to read the channel.
-- In the reference, the ledger reconcile skips any token named `mint:` whatever
-  its expiry. A long-lived token created under a `mint:` name is posted by the
-  watcher once, as CHECK, and is not reported again after that.
-- In the reference, when the watcher cannot read the log it says so once and is
-  then silent until it can read again. It reads the whole audit log for the last
-  24 hours, up to 2,000 events; an account with more than that in the window
-  cannot be read by it as written.
+- The watcher's OK says two things only: the creator was the mint root, and the
+  token is as a recipe says. It does not say what work the token was created for.
+  A leaf created by someone holding the root, as a recipe says, is posted as OK.
+- The reference watcher reads the account's whole audit log for the last 24 hours
+  and picks the token events out of it, although token events are all it needs.
+  The audit log API has filters for this (`resource_product`, `action_type.not`,
+  per its API definition); reading with them has not been measured here.
 - Names in the watcher's messages (token names, actor names) come from the
   provider and are chosen by whoever created the token. The reference strips
   control characters, backticks and `@` from them before posting.

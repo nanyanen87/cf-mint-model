@@ -40,10 +40,11 @@ reference/
   cf_mint_policy.py                 the recipe definitions, shared by minter and watcher
   cf-mint-watch.py                  the watcher (audit log -> check against recipe -> post)
   cf-mint-watch.sh                  thin wrapper: reads the read-only token, runs the watcher
-  cf-audit.py                       the ledger reconcile + high-risk account scan (not part of the mint)
-  cf-audit.sh                       thin wrapper: reads the read-only token, runs cf-audit.py
   config.example.sh                 copy to config.local.sh and fill in
-  tests/                            offline self-tests pinning the CF JSON shapes
+  tests/                            offline self-test pinning the CF JSON shapes
+tools/
+  account-audit/                    NOT part of the mint. A daily account check: long-lived
+                                    tokens vs the ledger, and an audit-log keyword filter
 examples/
   ledger-sample.yaml                a fictional ledger showing the schema
   agent-skill/SKILL.md              the standing-credential discipline as an AI agent skill
@@ -54,7 +55,7 @@ examples/
 ```sh
 cd reference
 cp config.example.sh config.local.sh
-# edit config.local.sh: CF_ACCOUNT_ID, CF_LEDGER, CF_MINT_ROOT_ID, keychain service names, webhook
+# edit config.local.sh: CF_ACCOUNT_ID, CF_MINT_ROOT_ID, keychain service names, webhook
 source config.local.sh
 
 # store your two long-lived tokens in the OS keychain (macOS example).
@@ -73,13 +74,8 @@ trash /tmp/worker-deploy.env
 # see what the watcher would post, without posting (schedule it every 5 minutes):
 DRY_RUN=1 sh cf-mint-watch.sh
 
-# the daily ledger reconcile (exits non-zero + alerts on a standing token that is
-# not in the ledger):
-sh cf-audit.sh
-
-# offline self-tests (no network):
+# offline self-test (no network):
 python3 tests/test_cf_mint_watch.py
-python3 tests/test_schema.py
 ```
 
 ## What this is NOT

@@ -8,8 +8,8 @@ escalation at token-creation time, so a narrow root can cast a broader leaf.
 
 Ordering honesty: in standing mode this minter issues the token first and then
 prints the ledger row (issue-then-record), which is the reverse of the "record
-before issuing" invariant. The daily ledger reconcile (cf-audit.py: live token
-list − ledger) reports a standing token that never made it into the ledger.
+before issuing" invariant. A standing token that never made it into the ledger
+is reported by the daily ledger reconcile (../tools/account-audit/).
 
 Two modes:
   standing   long-lived (default 183d), name = logical id (svc:...), recorded in

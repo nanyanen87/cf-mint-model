@@ -14,7 +14,7 @@
 #     stored_at: <where the value lives>   # e.g. keychain / secrets/<provider>.yaml / vault
 #     notes:    optional
 #
-# The ledger reconcile (reference/cf-audit.py) treats every top-level `xxx:` key
+# The ledger reconcile (tools/account-audit/cf-audit.py) treats every top-level `xxx:` key
 # here as an allowed token name and compares it with the provider's live token list.
 
 # --- Tier 1: Cloudflare mint model -----------------------------------------
@@ -35,7 +35,7 @@ svc:cf-mint-root:
 
 svc:cf-audit-readonly:
   provider: cloudflare
-  purpose: read-only access to the token list + audit log (used by the watcher and the ledger reconcile)
+  purpose: read-only access to the token list + audit log (used by the mint watcher, and by tools/account-audit)
   scope: API Tokens Read + Account Settings Read (Account Settings Read is what the
     Audit Logs v2 API requires); read-only by design
   kind: long-lived

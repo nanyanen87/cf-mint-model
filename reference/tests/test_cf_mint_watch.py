@@ -153,6 +153,13 @@ def main():
     assert not any(line.startswith("OK") for line in text.split("\n")), text
     assert "@" not in text and text.split("\n")[0].count("`") == 2, text
 
+    # 10) while the record cannot be read, the failure is posted on entering that
+    #     state and again every hour, not once
+    assert w.failure_post_due({}, NOW)
+    posted = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert not w.failure_post_due({"fail_posted_at": posted}, NOW + datetime.timedelta(minutes=59))
+    assert w.failure_post_due({"fail_posted_at": posted}, NOW + datetime.timedelta(minutes=60))
+
     print("test_cf_mint_watch: OK")
 
 

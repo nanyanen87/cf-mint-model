@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""cf-audit.py — the ledger reconcile and the account high-risk scan (invoked by cf-audit.sh).
+"""cf-audit.py — a daily account check (invoked by cf-audit.sh). A separate tool;
+not part of the mint model.
 
-Layer 1: reconcile the live token list against the ledger. A token that is not a
-ledger logical id is reported, unless its name starts with `mint:`.
-Layer 2: scan the audit log for structurally high-risk account operations
-(member, role, ownership, billing, 2FA ...).
+It does two unrelated things with one read-only token:
 
-Tokens the mint creates (name starts with `mint:`) have nothing to do with the
-ledger, so they are not looked at here. Every token creation, update and deletion
-is posted by cf-mint-watch.py (a token created under a forged `mint:` name still
-shows up there as a creation). It stays silent when healthy; it alerts and exits
-non-zero on anomaly.
+1. Ledger reconcile. The ledger is the list of long-lived tokens. Every token in
+   the account's token list that lives longer than 1h (or has no expiry) must be
+   a ledger logical id; one that is not is reported. The name of a token is not
+   looked at: what makes a token long-lived is its expiry, not what it is called.
+2. Audit-log keyword filter. It lists the last 25h of audit-log events whose
+   description or resource type contains one of a few words (member, role, owner,
+   billing, 2FA ...). It does not judge them. It is the same as opening the audit
+   log in the dashboard and filtering by those words, done once a day; whether a
+   listed event was legitimate can only be told by whoever knows what work was
+   being done.
+
+It is silent when there is nothing to report; otherwise it posts and exits
+non-zero.
 
 Environment: ACCOUNT_ID, TOKEN (read-only), LEDGER (ledger path),
 NOTIFY_WEBHOOK (optional; JSON {"content": ...}).
@@ -30,6 +36,7 @@ LEDGER = os.environ["LEDGER"]
 NOTIFY_WEBHOOK = os.environ.get("NOTIFY_WEBHOOK", "")
 API = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}"
 MAX_LOG_PAGES = 20  # 25h @ per_page=100 = 2000 events. On reach, treat as not-fully-fetched.
+SHORT_LIVED_MAX = datetime.timedelta(hours=1)
 
 
 def api_get(path, params):
@@ -83,6 +90,35 @@ def fetch_all_audit_logs(since, before):
                               "(cursor remained). Shorten the window or investigate."}]
 
 
+def parse_ts(s):
+    try:
+        return datetime.datetime.fromisoformat((s or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def clean(v, limit=120):
+    """Make a provider-supplied string safe to put in a posted message (a token
+    name is chosen by whoever creates the token)."""
+    v = "".join(c if c.isprintable() else " " for c in str(v))
+    v = v.replace("`", "'").replace("@", "(at)")
+    return v[:limit] + ("..." if len(v) > limit else "")
+
+
+def lifetime_note(t):
+    """None if the token expires within 1h of its start (short-lived: not the
+    ledger's business). Otherwise a note on how long it lives."""
+    if not t.get("expires_on"):
+        return "no expiry"
+    start = parse_ts(t.get("not_before") or t.get("issued_on"))
+    end = parse_ts(t.get("expires_on"))
+    if not start or not end:
+        return "unreadable expiry"
+    if end - start > SHORT_LIVED_MAX:
+        return f"expires {clean(t.get('expires_on'), 30)}"
+    return None
+
+
 def audit_tokens(tokens, ledger_path):
     allowed = set()
     with open(ledger_path, encoding="utf-8") as f:
@@ -94,13 +130,17 @@ def audit_tokens(tokens, ledger_path):
     unknown = []
     for t in tokens:
         name = t.get("name", "")
-        if name in allowed or name.startswith("mint:"):
+        if name in allowed:
             continue
-        unknown.append(f"{name} (status={t.get('status')}, id={t.get('id', '')[:8]})")
+        note = lifetime_note(t)
+        if note is None:
+            continue
+        unknown.append(f"{clean(name)} (status={clean(t.get('status'), 30)}, "
+                       f"id={clean(t.get('id', ''), 8)[:8]}, {note})")
 
     alerts = []
     if unknown:
-        alerts.append("**account token not in ledger**\n" + "\n".join(f"- {u}" for u in unknown))
+        alerts.append("**long-lived token not in the ledger**\n" + "\n".join(f"- {u}" for u in unknown))
     return alerts
 
 
@@ -116,20 +156,17 @@ def audit_logs(logs):
         actor = e.get("actor") or {}
         desc = (act.get("description") or "")
         rtype = (res.get("type") or "").lower()
-        product = (res.get("product") or "").lower()
         hay = (desc + " " + rtype).lower()
 
-        if product == "tokens":
-            continue  # token events are posted by cf-mint-watch.py
-
         if any(k in hay for k in RISK):
-            who = actor.get("email") or actor.get("type") or "?"
-            ip = actor.get("ip_address", "")
-            when = (act.get("time") or "")[:16]
-            risk_hits.append(f"- {when} {who}({ip}): {act.get('type', '')} {res.get('type', '')} — {desc[:60]}")
+            who = clean(actor.get("email") or actor.get("type") or "?")
+            ip = clean(actor.get("ip_address", ""), 50)
+            when = clean(act.get("time") or "", 16)[:16]
+            risk_hits.append(f"- {when} {who}({ip}): {clean(act.get('type', ''), 30)} "
+                             f"{clean(res.get('type', ''), 30)} — {clean(desc, 60)}")
 
     if risk_hits:
-        alerts.append("**structurally high-risk operations (audit log v2)**\n" + "\n".join(risk_hits[:15]))
+        alerts.append("**audit-log events matching the keyword filter (not judged)**\n" + "\n".join(risk_hits[:15]))
     return alerts
 
 
@@ -157,19 +194,18 @@ def main():
     before = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     logs, log_err = fetch_all_audit_logs(since, before)
     if logs is None:
-        notify(f"cf-audit: audit log API failed/incomplete; layer-2 checks did NOT run: {log_err}")
+        notify(f"cf-audit: audit log API failed/incomplete; the keyword filter did NOT run: {log_err}")
         sys.exit(2)
 
     alerts = audit_tokens(tokens, LEDGER)
     alerts += audit_logs(logs)
 
     if alerts:
-        msg = "**CF audit: anomaly detected**\n\n" + "\n\n".join(alerts) + \
-              "\n\nIf unexpected, act now (revoke/escalate). If legitimate, add it to the ledger."
+        msg = "**cf-audit**\n\n" + "\n\n".join(alerts)
         notify(msg)
         sys.exit(1)
 
-    print(f"cf-audit: OK ({len(tokens)} tokens, {len(logs)} audit events, no anomalies)")
+    print(f"cf-audit: OK ({len(tokens)} tokens, {len(logs)} audit events, nothing to report)")
 
 
 if __name__ == "__main__":

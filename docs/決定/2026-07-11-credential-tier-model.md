@@ -31,7 +31,7 @@ in exactly two places, and nowhere else:
   missing features**. If the provider itself offers short-lived issuance, a list
   API, and an audit API, you can replace ritual-based prevention with
   "minimize at issuance + detect daily".
-- We proved this on Cloudflare (`../../reference/cf-mint.py` + `../../reference/cf-audit.sh`,
+- We proved this on Cloudflare (`../../reference/cf-mint.py` + `../../tools/account-audit/cf-audit.sh`,
   with ledger entries `svc:cf-mint-root` + `svc:cf-audit-readonly`).
 - Growth model we accept up front: **the number of mint roots grows linearly with
   the number of providers.** The mint model is not a spell that removes keys; it
@@ -102,7 +102,7 @@ ledger logical id / service tokens are Account-owned and not tied to a person /
 ## External tool design (the shape for when a new service arrives)
 
 - **Tier 1 reference = Cloudflare (this repo)**: `../../reference/cf-mint.py` (minter,
-  standing/ephemeral modes, recipe-based) + `../../reference/cf-audit.sh` (daily,
+  standing/ephemeral modes, recipe-based) + `../../tools/account-audit/cf-audit.sh` (daily,
   two-layer detection, webhook alert) + ledger entries `svc:cf-mint-root` /
   `svc:cf-audit-readonly`. When you build a mint for a new provider, copy these four parts.
 - **If the provider offers its own short-lived mechanism, prefer the platform
