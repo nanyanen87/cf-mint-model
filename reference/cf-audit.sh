@@ -1,9 +1,9 @@
 #!/bin/sh
-# Reconcile the live CF token list against the ledger (the "detect" half of the
-# Tier-1 mint model). Fetches the account's token list, and flags anything that
-# is neither a ledger logical id nor a convention-compliant `mint:` leaf.
+# Reconcile the live CF token list against the ledger, and scan the audit log for
+# high-risk account operations. Flags a token that is not a ledger logical id
+# (tokens named `mint:` are skipped here; the mint watcher is cf-mint-watch.sh).
 # Uses a read-only token (from the OS keychain) so a theft cannot mutate anything.
-# Alerts (webhook + non-zero exit) only on unknown/violating tokens; silent when clean.
+# Alerts (webhook + non-zero exit) only on a finding; silent when clean.
 # Run: manually, or on a daily schedule (launchd/cron; on a server is ideal).
 #
 # Config comes from the environment (source config.local.sh first):
@@ -11,7 +11,6 @@
 #   CF_LEDGER        required (path to ledger.yaml)
 #   CF_AUDIT_KEYCHAIN  keychain service holding the read-only token (default cf-audit-readonly)
 #   CF_NOTIFY_WEBHOOK  optional JSON {"content": ...} webhook
-#   CF_MINT_ROOT_NAME  optional ledger name of the mint root (default svc:cf-mint-root)
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -32,5 +31,5 @@ if [ -z "$TOKEN" ]; then
 fi
 
 ACCOUNT_ID="$CF_ACCOUNT_ID" TOKEN="$TOKEN" LEDGER="$CF_LEDGER" \
-  NOTIFY_WEBHOOK="${CF_NOTIFY_WEBHOOK:-}" MINT_ROOT_NAME="${CF_MINT_ROOT_NAME:-svc:cf-mint-root}" \
+  NOTIFY_WEBHOOK="${CF_NOTIFY_WEBHOOK:-}" \
   python3 "$DIR/cf-audit.py"

@@ -1,12 +1,12 @@
 """cf_mint_policy.py — shared constants and ephemeral-leaf recipe definitions
-used by both cf-mint.py (the minter) and cf-audit.py (the detector).
+used by both cf-mint.py (the minter) and cf-mint-watch.py (the watcher).
 
 No side effects: importing this module never calls an API or touches the
 filesystem. cf-mint.py has a hyphen in its name so it cannot be imported;
-this side-car module exists so mint and audit share one source of truth.
+this side-car module exists so the minter and the watcher share one source of truth.
 
 If you change how a recipe builds its policy in cf-mint.py, you MUST update
-EPHEMERAL_LEAF_RULES here too, or the audit's verification silently rots.
+EPHEMERAL_LEAF_RULES here too, or the watcher's check silently rots.
 
 Account/zone ids are read from the environment (never hardcoded):
   CF_ACCOUNT_ID   required
@@ -33,6 +33,7 @@ PG = {
     "dns_write":                "4755a26eedb94da69e1066d98aa820be",  # DNS Write (zone)
     "ssl_certs_write":          "c03055bc037c4ea9afb9a9f104b7b721",  # SSL and Certificates Write (zone)
     "zone_read":                "c8fed203ed3043cba015a93ad1616f1f",  # Zone Read (zone), read only
+    "workers_ai_write":         "bacc64e0f6c34fc0883a1223f938a104",  # Workers AI Write (account): POST /ai/run/{model}
 }
 
 ACCOUNT_RESOURCE = f"com.cloudflare.api.account.{ACCOUNT_ID}"
@@ -43,10 +44,10 @@ ZONE_RESOURCE_DEFAULT = f"com.cloudflare.api.account.zone.{ZONE_ID_DEFAULT}"
 R2_BUCKET_RESOURCE_RE = re.compile(
     r'^com\.cloudflare\.edge\.r2\.bucket\.' + re.escape(ACCOUNT_ID) + r'_default_[A-Za-z0-9_-]+$')
 
-# The exact policy set each ephemeral recipe is allowed to mint. cf-audit.py checks
+# The exact policy set each ephemeral recipe is allowed to mint. cf-mint-watch.py checks
 # that a token's real policies match one of these EXACTLY (resource, effect and
 # permission_groups all three). r2-write's mint name embeds the bucket names
-# (mint:r2-<bucket...>:<ts>), so the audit normalizes it back to the "r2" key.
+# (mint:r2-<bucket...>:<ts>), so the watcher normalizes it back to the "r2" key.
 EPHEMERAL_LEAF_RULES = {
     "r2": {
         "policies": [
@@ -70,6 +71,13 @@ EPHEMERAL_LEAF_RULES = {
             {"resource_exact": ZONE_RESOURCE_DEFAULT, "resource_value": "*",
              "permission_groups": frozenset({PG["workers_routes_write"], PG["dns_write"],
                                              PG["ssl_certs_write"], PG["zone_read"]}),
+             "effect": "allow"},
+        ],
+    },
+    "ai-run": {
+        "policies": [
+            {"resource_exact": ACCOUNT_RESOURCE, "resource_value": "*",
+             "permission_groups": frozenset({PG["workers_ai_write"]}),
              "effect": "allow"},
         ],
     },

@@ -14,8 +14,8 @@
 #     stored_at: <where the value lives>   # e.g. keychain / secrets/<provider>.yaml / vault
 #     notes:    optional
 #
-# The audit (reference/cf-audit.py) treats every top-level `xxx:` key here as an
-# allowed token name and reconciles it against the provider's live token list.
+# The ledger reconcile (reference/cf-audit.py) treats every top-level `xxx:` key
+# here as an allowed token name and compares it with the provider's live token list.
 
 # --- Tier 1: Cloudflare mint model -----------------------------------------
 
@@ -24,20 +24,22 @@ svc:cf-mint-root:
   purpose: mint short-lived leaf tokens via API (issuance-only root)
   scope: Account API Tokens:Edit only (cannot touch resources)
   kind: long-lived
-  expires_on: 2026-12-31
+  expires_on: 2027-06-30
   stored_at: keychain (service: cf-mint-root)
   notes: >
-    Crown-grade. Account-owned. Issue the audit token BEFORE this one so the
-    detection net exists before minting begins. Steal-impact: attacker can cast
-    arbitrary leaves -> mitigated by the daily audit flagging any non-mint token.
+    Crown-grade. Account-owned. Issue the read-only token BEFORE this one so the
+    watcher can run before minting begins. Steal-impact: attacker can cast
+    arbitrary leaves -> every token creation is posted by the watcher
+    (reference/cf-mint-watch.py), which identifies this root by token id
+    (CF_MINT_ROOT_ID in config.local.sh), not by this name.
 
 svc:cf-audit-readonly:
   provider: cloudflare
-  purpose: read-only audit of the token list + audit log (detection net)
+  purpose: read-only access to the token list + audit log (used by the watcher and the ledger reconcile)
   scope: API Tokens Read + Account Settings Read (Account Settings Read is what the
     Audit Logs v2 API requires); read-only by design
   kind: long-lived
-  expires_on: 2026-12-31
+  expires_on: 2027-06-30
   stored_at: keychain (service: cf-audit-readonly)
   notes: Read-only by design; a theft cannot mutate anything.
 
@@ -46,14 +48,14 @@ svc:cf-app-r2-write:
   purpose: standing R2 read/write for an app that backs up to a bucket nightly
   scope: R2 read/write on bucket "example-app-data" only
   kind: long-lived
-  expires_on: 2026-10-01
+  expires_on: 2027-04-01
   stored_at: secrets/cloudflare.yaml
   notes: Minted in standing mode; name = this logical id. Rotate at expiry.
 
 # Ephemeral `mint:*` leaves are intentionally ABSENT from the ledger. They carry
-# TTL <= 1h + an egress-IP /32 pin and are tracked by the audit purely by their
-# name convention (mint:<recipe>:<timestamp>), not by a ledger entry. That is the
-# "evaporation" model.
+# TTL <= 1h + an egress-IP /32 restriction. They are not reconciled against this
+# file: the watcher reads each creation from the audit log and checks the token
+# against the recipe definitions (reference/cf_mint_policy.py).
 
 infra:cf-account:
   provider: cloudflare
@@ -71,7 +73,7 @@ svc:github-ci-deploy:
   purpose: fine-grained PAT for a CI deploy job
   scope: contents:read on one repo
   kind: long-lived
-  expires_on: 2026-09-15
+  expires_on: 2027-03-15
   stored_at: secrets/github.yaml
   notes: >
     Tier 2 — GitHub's issuance/audit APIs are weak, so no mint is built here.

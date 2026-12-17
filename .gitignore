@@ -18,3 +18,7 @@ __pycache__/
 # OS / editor
 .DS_Store
 *.swp
+
+# Watcher state (posted event ids)
+.cf-mint-watch.state
+.cf-mint-watch.state.tmp
