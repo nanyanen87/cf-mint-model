@@ -33,6 +33,9 @@ being done at the time; without that check the list is noise.
 
 It reads the whole account's audit log for the window, 100 events a page, up to 20
 pages. If there is more than that, it stops and says the log was not fully read.
+Every read of the audit log is itself recorded in the audit log
+([measured 2026-12-17](../../docs/記録/2026-12-17-reading-the-audit-log-fills-it.md)),
+so anything else that reads the whole log often can push this over its limit.
 
 ## Run
 

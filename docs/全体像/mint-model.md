@@ -39,8 +39,12 @@ credentials need a few seconds; see also "A second deployment" below.
 The mint rests on two things: a token can be constrained when it is created, and
 the provider keeps a record of the creation. The watcher watches that record.
 
-- It reads every audit-log event with `product=tokens` except reads. Event types
-  it does not know are posted too.
+- It asks the audit log for the token events only: `product=tokens`, every action
+  type except reads. Event types it does not know are posted too. It does not read
+  the rest of the account's log. Every read of the audit log is itself recorded in
+  the audit log, so a watcher that reads the whole log every few minutes fills it
+  with its own reads; one that did stopped on its own page limit
+  ([measured 2026-12-17](../記録/2026-12-17-reading-the-audit-log-fills-it.md)).
 - For a **creation** it takes the token id from the record, re-reads the token,
   and checks it against the recipe: name form, lifetime ≤ 1h, exactly one IPv4
   `/32`, and the full policy set (effect, resources, permission groups). The
@@ -139,10 +143,9 @@ implementation (bash, not published). What it has that the reference here does n
 - The watcher's OK says two things only: the creator was the mint root, and the
   token is as a recipe says. It does not say what work the token was created for.
   A leaf created by someone holding the root, as a recipe says, is posted as OK.
-- The reference watcher reads the account's whole audit log for the last 24 hours
-  and picks the token events out of it, although token events are all it needs.
-  The audit log API has filters for this (`resource_product`, `action_type.not`,
-  per its API definition); reading with them has not been measured here.
+- The filter the watcher reads with was measured against creations only. No token
+  update or deletion occurred in the measured windows, so those passing the filter
+  has not been observed.
 - Names in the watcher's messages (token names, actor names) come from the
   provider and are chosen by whoever created the token. The reference strips
   control characters, backticks and `@` from them before posting.

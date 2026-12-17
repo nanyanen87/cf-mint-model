@@ -7,8 +7,11 @@ created, and Cloudflare keeps a record of the creation. So this watches that
 record — the token events in Audit Logs v2 — and posts each one to a channel a
 human reads. It has nothing to do with the ledger.
 
-- It reads every event with product=tokens except reads (action type "view").
-  Event types it does not know are posted too.
+- It asks the audit log for the token events only: product=tokens, every action
+  type except reads ("view"). Event types it does not know are posted too. It
+  does not read the rest of the account's audit log: every read of the audit log
+  is itself recorded there, so a watcher that reads the whole log every few
+  minutes fills the log with its own reads (measured 2026-12-17).
 - For a creation it re-reads the token by the id in the record and checks it
   against the recipe definitions in cf_mint_policy.py. The creation record's
   policies carry no `resources` (measured 2026-12-15), so the record alone does
@@ -45,7 +48,9 @@ from cf_mint_policy import EPHEMERAL_LEAF_RULES, PG  # noqa: E402
 
 LOOKBACK_HOURS = 24      # re-read this much every run; absorbs the delay before an event appears in the log
 SEEN_KEEP_HOURS = 26     # remember posted event ids this long (longer than LOOKBACK)
-MAX_LOG_PAGES = 20
+MAX_LOG_PAGES = 20       # 2,000 token events in the window; reaching it is itself reported
+# Server-side filter: token events, everything except reads.
+EVENT_FILTER = {"resource_product": "tokens", "action_type.not": "view"}
 FAIL_REPOST_MINUTES = 60  # while the record cannot be read, say so again this often
 UTC = datetime.timezone.utc
 
@@ -316,7 +321,7 @@ def api_get(account_id, token, path, params=None):
 def fetch_events(account_id, token, since, before):
     out, cursor = [], None
     for _ in range(MAX_LOG_PAGES):
-        params = {"since": since, "before": before, "per_page": 100}
+        params = {"since": since, "before": before, "limit": 100, **EVENT_FILTER}
         if cursor:
             params["cursor"] = cursor
         d = api_get(account_id, token, "/logs/audit", params)
@@ -326,7 +331,7 @@ def fetch_events(account_id, token, since, before):
         cursor = (d.get("result_info") or {}).get("cursor")
         if not cursor or not d.get("result"):
             return out, None
-    return None, [{"message": f"audit log exceeded {MAX_LOG_PAGES * 100} events and was not fully read"}]
+    return None, [{"message": f"more than {MAX_LOG_PAGES * 100} token events in the window; not fully read"}]
 
 
 def load_state(path):

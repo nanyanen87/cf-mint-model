@@ -160,6 +160,23 @@ def main():
     assert not w.failure_post_due({"fail_posted_at": posted}, NOW + datetime.timedelta(minutes=59))
     assert w.failure_post_due({"fail_posted_at": posted}, NOW + datetime.timedelta(minutes=60))
 
+    # 11) the watcher asks the audit log for token events only, and the local
+    #     check agrees with what it asks for
+    asked = []
+
+    def fake_get(account_id, token, path, params=None):
+        asked.append(dict(params))
+        return {"success": True, "result": list(events.values()), "result_info": {}}
+
+    real_get, w.api_get = w.api_get, fake_get
+    try:
+        got, err = w.fetch_events("acc", "tok", "2026-07-12T00:00:00Z", "2026-07-13T00:00:00Z")
+    finally:
+        w.api_get = real_get
+    assert err is None and len(got) == len(events), err
+    assert asked[0]["resource_product"] == "tokens" and asked[0]["action_type.not"] == "view", asked
+    assert "per_page" not in asked[0] and asked[0]["limit"] == 100, asked
+
     print("test_cf_mint_watch: OK")
 
 
