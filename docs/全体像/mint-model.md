@@ -135,3 +135,13 @@ implementation (bash, not published). What it has that the reference here does n
 - The leaf's IP restriction is a single IPv4 `/32`. A machine that reaches
   Cloudflare over IPv6 cannot use the leaf as written.
 - The watcher posts; a human has to read the channel.
+- In the reference, the ledger reconcile skips any token named `mint:` whatever
+  its expiry. A long-lived token created under a `mint:` name is posted by the
+  watcher once, as CHECK, and is not reported again after that.
+- In the reference, when the watcher cannot read the log it says so once and is
+  then silent until it can read again. It reads the whole audit log for the last
+  24 hours, up to 2,000 events; an account with more than that in the window
+  cannot be read by it as written.
+- Names in the watcher's messages (token names, actor names) come from the
+  provider and are chosen by whoever created the token. The reference strips
+  control characters, backticks and `@` from them before posting.

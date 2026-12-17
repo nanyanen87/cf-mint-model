@@ -97,7 +97,7 @@ def validate_policies(actual_policies, rule_policies):
             actual_pg[pg.get("id")] = pg.get("name") or pg.get("id")
     rule_pg = set().union(*(r["permission_groups"] for r in rule_policies)) if rule_policies else set()
     if set(actual_pg) != rule_pg:
-        extra = [actual_pg[i] for i in actual_pg if i not in rule_pg]
+        extra = [clean(actual_pg[i]) for i in actual_pg if i not in rule_pg]
         missing = [PG_KEY_BY_ID.get(i, i) for i in rule_pg if i not in actual_pg]
         parts = []
         if extra:
@@ -151,7 +151,7 @@ def validate_mint_token(t, rules):
         return ["name is not in the form mint:<recipe>:<timestamp>"]
     recipe, _ts = parsed
     if recipe not in rules:
-        return [f"no such recipe ({recipe})"]
+        return [f"no such recipe ({clean(recipe)})"]
 
     nb, ex = parse_ts(t.get("not_before")), parse_ts(t.get("expires_on"))
     if not t.get("expires_on"):
@@ -176,6 +176,15 @@ def validate_mint_token(t, rules):
 
     problems += validate_policies(t.get("policies", []), rules[recipe]["policies"])
     return problems
+
+
+def clean(v, limit=120):
+    """Make a provider-supplied string safe to put in a posted message. A token
+    name is chosen by whoever creates the token, so it must not be able to add
+    lines, close the code span, or mention anyone."""
+    v = "".join(c if c.isprintable() else " " for c in str(v))
+    v = v.replace("`", "'").replace("@", "(at)")
+    return v[:limit] + ("..." if len(v) > limit else "")
 
 
 # ---- read events ----------------------------------------------------------------------
@@ -207,14 +216,14 @@ def fmt_actor(e, mint_root_id):
     if tok.get("id") and tok.get("id") == mint_root_id:
         return "mint root"
     if tok.get("id") or tok.get("name"):
-        return f"token {tok.get('name') or 'unnamed'} (id={(tok.get('id') or '?')[:8]})"
+        return f"token {clean(tok.get('name') or 'unnamed')} (id={clean(tok.get('id') or '?', 8)[:8]})"
     if actor.get("type") == "user":
-        return f"user {actor.get('email') or ''}".strip()
-    return actor.get("type") or "unknown"
+        return f"user {clean(actor.get('email') or '')}".strip()
+    return clean(actor.get("type") or "unknown")
 
 
 def describe(t, mask_ip):
-    perms = sorted({pg.get("name") or pg.get("id") or "?"
+    perms = sorted({clean(pg.get("name") or pg.get("id") or "?")
                     for p in t.get("policies") or [] for pg in p.get("permission_groups") or []})
     nb, ex = parse_ts(t.get("not_before") or t.get("issued_on")), parse_ts(t.get("expires_on"))
     if not t.get("expires_on"):
@@ -222,8 +231,8 @@ def describe(t, mask_ip):
     elif nb and ex:
         period = f"{fmt_dur(ex - nb)} (until {fmt_when(ex)})"
     else:
-        period = t.get("expires_on")
-    ips = condition_ips(t)
+        period = clean(t.get("expires_on"))
+    ips = [clean(i, 50) for i in condition_ips(t)]
     place = ("masked" if mask_ip else ", ".join(i[:-3] if i.endswith("/32") else i for i in ips)) if ips else "unrestricted"
     return [f"permissions: {', '.join(perms) or 'none'}", f"expiry: {period}", f"source IP: {place}"]
 
@@ -239,7 +248,7 @@ def status_line(token, now):
     if st == "disabled":
         return "state: disabled" + at
     if st != "active":
-        return f"state: {st}" + at
+        return f"state: {clean(st, 30)}" + at
     return (f"state: active, {fmt_dur(ex - now)} left" if ex else "state: active, no expiry") + at
 
 
@@ -248,15 +257,15 @@ def judge(e, mint_root_id, fetch_token, rules=EPHEMERAL_LEAF_RULES, mask_ip=Fals
     From the bodies of update/delete records only the name and the id are used."""
     now = now or datetime.datetime.now(UTC)
     act = e.get("action") or {}
-    kind = act.get("type") or "?"
+    kind = clean(act.get("type") or "?", 30)
     res = e.get("resource") or {}
     actor_id = ((e.get("actor") or {}).get("token") or {}).get("id")
-    result = act.get("result") or "?"
+    result = clean(act.get("result") or "?", 30)
 
     tid = target_token_id(e)
     token = fetch_token(tid) if tid else None
     rec_name = (res.get("response") or {}).get("name") or (res.get("request") or {}).get("name")
-    name = (token or {}).get("name") or rec_name or f"unnamed id={(tid or '?')[:8]}"
+    name = clean((token or {}).get("name") or rec_name or f"unnamed id={(tid or '?')[:8]}")
 
     reasons = []
     if result != "success":

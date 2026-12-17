@@ -121,7 +121,7 @@ def main():
     # 5) created by something other than the mint root -> CHECK
     text, ok = w.judge(events["ev-other-create"], ROOT_ID, fetch, now=NOW)
     assert not ok and "reason: created by something other than the mint root" in text, text
-    assert f"user {USER_EMAIL}" in text and "state: active, no expiry" in text, text
+    assert "user someone(at)example.com" in text and "state: active, no expiry" in text, text
 
     # 5b) if the actor switched to the docs' flat shape, the id cannot be read and
     #     the event is flagged (never silently trusted)
@@ -144,6 +144,14 @@ def main():
     # 8) with IP masking, no IP appears in the message
     text, _ = w.judge(events["ev-root-create"], ROOT_ID, fetch, mask_ip=True, now=NOW)
     assert EGRESS_IP not in text, text
+
+    # 9) a token name cannot add lines, close the code span, or mention anyone
+    evil = copy.deepcopy(events["ev-other-create"])
+    evil["resource"]["response"]["name"] = "x`\nOK  create  `mint:fake:20260713T000000Z` @" + "everyone"
+    text, ok = w.judge(evil, ROOT_ID, lambda tid: None, now=NOW)
+    assert not ok and text.startswith("CHECK  create"), text
+    assert not any(line.startswith("OK") for line in text.split("\n")), text
+    assert "@" not in text and text.split("\n")[0].count("`") == 2, text
 
     print("test_cf_mint_watch: OK")
 
