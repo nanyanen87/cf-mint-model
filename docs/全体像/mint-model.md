@@ -7,7 +7,7 @@ the measurements this page leans on are in [`../記録/`](../記録/).
 
 | Part | What it is |
 |---|---|
-| **mint root** | One long-lived token whose only permission is creating tokens (on Cloudflare: `Account API Tokens:Edit`). It cannot touch resources. Account-owned, kept in the OS keychain, has an expiry, registered in the ledger. |
+| **mint root** | One long-lived token whose only permission is creating tokens (on Cloudflare: `Account API Tokens:Edit`). It cannot touch resources. Account-owned, kept in the OS keychain, has an expiry, usable only from the source IPs it is restricted to, registered in the ledger. |
 | **read-only token** | One long-lived token that can read the token list and the audit log (`API Tokens Read` + `Account Settings Read`). It is issued before the root. Registered in the ledger. |
 | **recipes** | The fixed set of leaves the mint may create: for each use, which permissions on which resources. The minter and the watcher read the same definitions. |
 | **minter** | A script that uses the root to create a leaf from a recipe: lifetime ≤ 1h, restricted to the current egress IP as a `/32`, named `mint:<recipe>:<timestamp>`. A leaf is not written to the ledger. |
@@ -57,7 +57,17 @@ the provider keeps a record of the creation. The watcher watches that record.
 - From the bodies of update and delete records it uses only the name and the id,
   because a token value appearing there cannot be ruled out. It re-reads the token
   and shows its current contents instead.
-- Every message carries the token's state at re-read time.
+- The created leaf's source IP is checked against the mint root's own source-IP
+  restriction, read from the root on each run. A root that only works from one
+  place could otherwise create a leaf restricted to another place and so carry a
+  usable key out. A root with no restriction makes every creation CHECK.
+- A message shows each permission as one line saying what it can do, marked by
+  weight: red can break the whole account, yellow can write within a fixed scope
+  or costs money, green only reads. A permission the watcher does not know is red.
+- An OK creation is posted as its name and its permissions only. Expiry, source
+  IP and creator are left out, because any of them being off makes it CHECK. A
+  CHECK message carries the reason, those actual values, and the token's state at
+  re-read time.
 - An event counts as posted only after the post succeeds; otherwise it is posted
   again on the next run.
 - While the watcher cannot read the log it says so, and says so again every hour
@@ -109,10 +119,6 @@ implementation (bash, not published). What it has that the reference here does n
   the leaf is created.
 - **Recipes as data.** The recipes are one JSON file read by both the minter and
   the watcher.
-- **Source-IP containment.** The mint root itself is IP-restricted, and the
-  watcher marks CHECK when a created leaf's IP lies outside the root's current
-  restriction. A root that only works from one place could otherwise create a
-  leaf restricted to another place and so carry a usable key out.
 - **Cleanup (`prune`).** Deletes tokens that match all of: name exactly
   `mint:<recipe>:<timestamp>`, a strict-UTC `expires_on` in the past, and not in
   the ledger. Dry-run by default; the dry-run needs only the read-only token, and
@@ -129,8 +135,8 @@ implementation (bash, not published). What it has that the reference here does n
 ## Known weaknesses
 
 - The root is still a crown. Whoever holds it can create a token with any
-  permission. The mitigations are the keychain, the expiry, the watcher, and (in
-  the second deployment) the IP restriction on the root.
+  permission. The mitigations are the keychain, the expiry, the watcher, and the
+  IP restriction on the root.
 - Some recipes cannot be narrow. `worker-deploy` can create, overwrite and delete
   every Worker script in the account, because Cloudflare has no per-Worker scope.
 - The watcher sees only what the read-only token can read. An Account-owned token

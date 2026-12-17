@@ -62,7 +62,8 @@ source config.local.sh
 # Issue the read-only token first, then the root.
 #   read-only  scope: API Tokens Read + Account Settings Read (the latter is what
 #              the Audit Logs v2 API requires)
-#   mint root  scope: API Tokens:Edit only
+#   mint root  scope: API Tokens:Edit only, restricted to the source IP(s) you
+#              mint from (the watcher checks each leaf's IP against this)
 #   security add-generic-password -s cf-audit-readonly -a cf -w
 #   security add-generic-password -s cf-mint-root     -a cf -w
 
@@ -91,8 +92,7 @@ python3 tests/test_cf_mint_watch.py
   `current_ip()` and the watcher's `/32` check if your machine reaches Cloudflare
   over IPv6.
 - **It is not everything the model runs with.** Running a command with the leaf
-  only in its environment (no file), cleanup of expired leaves, and checking the
-  leaf's IP against the root's are described in
+  only in its environment (no file) and cleanup of expired leaves are described in
   [docs/全体像/mint-model.md](docs/全体像/mint-model.md) but are not in this reference.
 
 ## License

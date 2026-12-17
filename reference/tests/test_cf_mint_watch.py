@@ -41,11 +41,12 @@ from cf_mint_policy import EPHEMERAL_LEAF_RULES  # noqa: E402 (cf-mint-watch put
 # No IP- or email-shaped literals on disk (so a public-repo leak-lint stays clean);
 # substituted at load time with RFC 5737 addresses and RFC 2606 example.com.
 EGRESS_IP = ".".join(map(str, (203, 0, 113, 7)))
+EGRESS_IP2 = ".".join(map(str, (198, 51, 100, 9)))
 USER_EMAIL = "someone" + "@" + "example.com"
 _IP_SUBS = {
     "__USER_EMAIL__": USER_EMAIL,
     "__OWNER_EMAIL__": "owner" + "@" + "example.com",
-    "__EGRESS_IP2__": ".".join(map(str, (198, 51, 100, 9))),
+    "__EGRESS_IP2__": EGRESS_IP2,
     "__EGRESS_IP__": EGRESS_IP,
 }
 
@@ -110,13 +111,38 @@ def main():
     # 4) created by the mint root, re-read token matches the recipe -> OK
     text, ok = w.judge(events["ev-root-create"], ROOT_ID, fetch, now=NOW)
     assert ok and text.startswith("OK  create"), text
-    assert "Workers R2 Storage Write" in text and "expiry: 1h" in text, text
+    #    an OK message is the name and the permissions only: one line per
+    #    permission saying what it can do, by weight, heaviest first
+    assert text.split("\n")[1:] == [w.YELLOW + " can write to and delete from bucket example-data",
+                                    w.GREEN + " can read bucket example-data"], text
+    assert "expiry" not in text and "source IP" not in text and "state" not in text and "by:" not in text, text
+
+    # 4b) a CHECK message carries the actual expiry, source IP and state; past the
+    #     expiry it says expired
+    later = NOW + datetime.timedelta(hours=2)
+    text, _ = w.judge(events["ev-update"], ROOT_ID, fetch, now=later)
+    assert "expiry: 1h" in text and "source IP: " in text and "state: expired" in text, text
+    text, _ = w.judge(events["ev-update"], ROOT_ID, fetch, now=NOW)
     assert "state: active, 42m left" in text, text
 
-    # 4b) past the expiry it says expired
-    later = NOW + datetime.timedelta(hours=2)
-    text, _ = w.judge(events["ev-root-create"], ROOT_ID, fetch, now=later)
-    assert "state: expired" in text, text
+    # 4c) the created token's source IP is checked against the mint root's own
+    #     restriction: inside -> OK; outside, no restriction, unreadable -> CHECK
+    leaf_ip = w.condition_ips(leaf)[0]
+    _, ok = w.judge(events["ev-root-create"], ROOT_ID, fetch, now=NOW, root_ips=[leaf_ip])
+    assert ok
+    for root_ips, why in (([EGRESS_IP2 + "/32"], "outside the mint root's restriction"),
+                          ([], "the mint root has no source-IP restriction"),
+                          (None, "could not read the mint root")):
+        text, ok = w.judge(events["ev-root-create"], ROOT_ID, fetch, now=NOW, root_ips=root_ips)
+        assert not ok and why in text and "source IP: " in text, (root_ips, text)
+
+    # 4d) weight: a permission not in the table is red and shown by name; a write
+    #     that is not narrowed to a bucket is red; one outside the recipe is tagged
+    odd = copy.deepcopy(leaf)
+    odd["policies"][0]["permission_groups"].append({"id": "f" * 32, "name": "Brand New Write"})
+    lines = w.permission_lines(odd, expected_pg={pg["id"] for pg in leaf["policies"][0]["permission_groups"]})
+    assert lines[0] == w.RED + " unknown permission: Brand New Write (not in the recipe)", lines
+    assert w.permission_lines(wide)[0] == w.RED + " can write to and delete from every bucket", w.permission_lines(wide)
 
     # 5) created by something other than the mint root -> CHECK
     text, ok = w.judge(events["ev-other-create"], ROOT_ID, fetch, now=NOW)
@@ -142,8 +168,10 @@ def main():
     assert not ok and "could not re-read" in text and "state: could not re-read; possibly deleted" in text, text
 
     # 8) with IP masking, no IP appears in the message
-    text, _ = w.judge(events["ev-root-create"], ROOT_ID, fetch, mask_ip=True, now=NOW)
-    assert EGRESS_IP not in text, text
+    text, _ = w.judge(events["ev-update"], ROOT_ID, fetch, now=NOW)
+    assert EGRESS_IP in text, text
+    text, _ = w.judge(events["ev-update"], ROOT_ID, fetch, mask_ip=True, now=NOW)
+    assert EGRESS_IP not in text and "source IP: masked" in text, text
 
     # 9) a token name cannot add lines, close the code span, or mention anyone
     evil = copy.deepcopy(events["ev-other-create"])

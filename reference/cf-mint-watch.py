@@ -25,8 +25,17 @@ human reads. It has nothing to do with the ledger.
 - From the request/response bodies of update/delete records, only the name and
   the id are used: a token value appearing there cannot be ruled out. The target
   token is re-read instead and its current contents are shown.
-- Every message carries the token's state at re-read time (active with time
-  left / expired / gone).
+- A creation that is as the recipe says is posted as its name and its
+  permissions only. Each permission is one line saying what it can do, marked by
+  weight: red = can break the whole account, yellow = can write within a fixed
+  scope or costs money, green = read only. A permission not in the table is red.
+- Expiry, source IP and creator are not shown for an OK creation: if any of them
+  were off, the creation would be CHECK. A CHECK message shows them, with the
+  reason and the token's state at re-read time.
+- The created token's source IP is checked against the mint root's own source-IP
+  restriction (read from the root token on each run). A root that only works
+  from one place could otherwise create a leaf restricted to another place and
+  so carry a usable key out.
 
 Environment: ACCOUNT_ID, TOKEN (read-only; empty is treated as "cannot read"),
 NOTIFY_WEBHOOK (JSON {"content": ...}; empty is treated as "cannot post"),
@@ -149,7 +158,28 @@ def fmt_when(dt):
     return dt.astimezone(UTC).strftime("%m-%d %H:%M UTC")
 
 
-def validate_mint_token(t, rules):
+UNSET = object()
+
+
+def place_problem(leaf_ip, root_ips):
+    """Is the created token's source IP inside the mint root's own source-IP
+    restriction? None = it is."""
+    if root_ips is None:
+        return "could not read the mint root; source IP not checked against it"
+    if not root_ips:
+        return "the mint root has no source-IP restriction; source IP cannot be checked against it"
+    try:
+        leaf = ipaddress.ip_network(leaf_ip, strict=False)
+        for r in root_ips:
+            net = ipaddress.ip_network(r, strict=False)
+            if net.version == leaf.version and leaf.subnet_of(net):
+                return None
+    except ValueError:
+        return "unreadable source IP on the mint root"
+    return "source IP is outside the mint root's restriction"
+
+
+def validate_mint_token(t, rules, root_ips=UNSET):
     """Check one mint token against the recipe (name form, expiry <= 1h, a single
     source address, permissions and resources). Empty list = as the recipe says."""
     problems = []
@@ -178,6 +208,10 @@ def validate_mint_token(t, rules):
             net = ipaddress.ip_network(ips[0], strict=True)
             if net.version != 4 or net.prefixlen != 32:
                 problems.append("source IP is not a single address")
+            elif root_ips is not UNSET:
+                why = place_problem(ips[0], root_ips)
+                if why:
+                    problems.append(why)
         except ValueError:
             problems.append("unreadable source IP")
 
@@ -192,6 +226,70 @@ def clean(v, limit=120):
     v = "".join(c if c.isprintable() else " " for c in str(v))
     v = v.replace("`", "'").replace("@", "(at)")
     return v[:limit] + ("..." if len(v) > limit else "")
+
+
+# ---- permissions as what they can do, by weight ---------------------------------------
+
+RED, YELLOW, GREEN = "\U0001F534", "\U0001F7E1", "\U0001F7E2"
+_ORDER = {RED: 0, YELLOW: 1, GREEN: 2}
+# PG key -> (weight, phrase). {where} is filled with the scope the policy reaches.
+#   red    = can break or take over the whole account
+#   yellow = can write within a fixed scope, or costs money
+#   green  = read only
+PERMISSIONS = {
+    "workers_scripts_write": (RED, "can overwrite or delete every Worker in the account"),
+    "dns_write":             (RED, "can rewrite DNS records {where}"),
+    "d1_write":              (RED, "can rewrite or delete D1 data"),
+    "ssl_certs_write":       (RED, "can change certificate settings {where}"),
+    "r2_storage_write":      (YELLOW, "can write to and delete from {where}"),
+    "workers_routes_write":  (YELLOW, "can re-point Worker routes {where}"),
+    "workers_ai_write":      (YELLOW, "can run AI inference (costs money)"),
+    "r2_storage_read":       (GREEN, "can read {where}"),
+    "zone_read":             (GREEN, "can read settings {where}"),
+}
+_BUCKET_KEY = re.compile(r"^com\.cloudflare\.edge\.r2\.bucket\.[0-9a-f]{32}_[a-z]+_(.+)$")
+
+
+def _where(pg_key, resources):
+    """The scope as words. Returns (words, is it narrowed)."""
+    is_r2 = pg_key.startswith("r2_")
+    if resources is None:   # the creation record's policies carry no resources
+        return ("buckets (scope not readable)" if is_r2 else "(scope not readable)"), False
+    keys = list(resources)
+    if is_r2:
+        buckets = [m.group(1) for m in (_BUCKET_KEY.match(k) for k in keys) if m]
+        if buckets and len(buckets) == len(keys):
+            return "bucket " + ", ".join(clean(b, 40) for b in buckets), True
+        return "every bucket", False
+    if keys and all(".zone." in k and not k.endswith("*") for k in keys):
+        return ("in 1 zone" if len(keys) == 1 else f"in {len(keys)} zones"), True
+    return "in every zone", False
+
+
+def permission_lines(t, expected_pg=None):
+    """The token's permissions, one line each, heaviest first. A permission not in
+    the table is red and shown by its provider name. With expected_pg (the
+    recipe's permission ids), a permission outside it is tagged."""
+    out = {}
+    for p in t.get("policies") or []:
+        res = p.get("resources")
+        for pg in p.get("permission_groups") or []:
+            key = PG_KEY_BY_ID.get(pg.get("id"))
+            if key in PERMISSIONS:
+                level, phrase = PERMISSIONS[key]
+                if "{where}" in phrase:
+                    where, narrowed = _where(key, res)
+                    if key == "r2_storage_write" and not narrowed:
+                        level = RED   # a write that is not narrowed to a bucket weighs more
+                    phrase = phrase.format(where=where)
+                text = phrase
+            else:
+                level, text = RED, f"unknown permission: {clean(pg.get('name') or pg.get('id') or '?')}"
+            if expected_pg is not None and pg.get("id") not in expected_pg:
+                text += " (not in the recipe)"
+            out[text] = level
+    lines = sorted(out.items(), key=lambda kv: (_ORDER[kv[1]], kv[0]))
+    return [f"{level} {text}" for text, level in lines] or ["permissions: none"]
 
 
 # ---- read events ----------------------------------------------------------------------
@@ -230,8 +328,7 @@ def fmt_actor(e, mint_root_id):
 
 
 def describe(t, mask_ip):
-    perms = sorted({clean(pg.get("name") or pg.get("id") or "?")
-                    for p in t.get("policies") or [] for pg in p.get("permission_groups") or []})
+    """The actual expiry and source IP; shown only in a CHECK message."""
     nb, ex = parse_ts(t.get("not_before") or t.get("issued_on")), parse_ts(t.get("expires_on"))
     if not t.get("expires_on"):
         period = "none"
@@ -241,7 +338,7 @@ def describe(t, mask_ip):
         period = clean(t.get("expires_on"))
     ips = [clean(i, 50) for i in condition_ips(t)]
     place = ("masked" if mask_ip else ", ".join(i[:-3] if i.endswith("/32") else i for i in ips)) if ips else "unrestricted"
-    return [f"permissions: {', '.join(perms) or 'none'}", f"expiry: {period}", f"source IP: {place}"]
+    return [f"expiry: {period}", f"source IP: {place}"]
 
 
 def status_line(token, now):
@@ -259,8 +356,11 @@ def status_line(token, now):
     return (f"state: active, {fmt_dur(ex - now)} left" if ex else "state: active, no expiry") + at
 
 
-def judge(e, mint_root_id, fetch_token, rules=EPHEMERAL_LEAF_RULES, mask_ip=False, now=None):
+def judge(e, mint_root_id, fetch_token, rules=EPHEMERAL_LEAF_RULES, mask_ip=False, now=None, root_ips=UNSET):
     """Turn one event into a fixed-form message. Returns (text, matches_recipe).
+    OK: the name and the permissions only. CHECK: the reason and every actual value.
+    root_ips is the mint root's source-IP restriction (None = could not be read);
+    when it is not passed, the source IP is not checked against the root.
     From the bodies of update/delete records only the name and the id are used."""
     now = now or datetime.datetime.now(UTC)
     act = e.get("action") or {}
@@ -283,22 +383,27 @@ def judge(e, mint_root_id, fetch_token, rules=EPHEMERAL_LEAF_RULES, mask_ip=Fals
         elif token is None:
             reasons.append("could not re-read the created token; resources not checked")
         else:
-            reasons += validate_mint_token(token, rules)
+            reasons += validate_mint_token(token, rules, root_ips)
         shown = token or res.get("response") or {}
     else:
         reasons.append(f"the mint does not {kind}")
         shown = token
 
-    ok = not reasons
-    lines = [f"OK  {kind}  `{name}`" if ok else f"CHECK  {kind}  `{name}`"]
-    if reasons:
-        lines.append("reason: " + " / ".join(reasons))
+    expected = None
+    parsed = parse_mint_name((shown or {}).get("name", "")) if shown else None
+    if parsed and parsed[0] in rules:
+        expected = set().union(*(r["permission_groups"] for r in rules[parsed[0]]["policies"]))
+
+    if not reasons:
+        return "\n".join([f"OK  {kind}  `{name}`"] + permission_lines(shown)), True
+
+    lines = [f"CHECK  {kind}  `{name}`", "reason: " + " / ".join(reasons)]
     t = parse_ts(act.get("time"))
     lines.append(f"by: {fmt_actor(e, mint_root_id)} ({fmt_when(t) if t else '?'})")
     if shown:
-        lines += describe(shown, mask_ip)
+        lines += permission_lines(shown, expected) + describe(shown, mask_ip)
     lines.append(status_line(token, now))
-    return "\n".join(lines), ok
+    return "\n".join(lines), False
 
 
 # ---- API, state, posting --------------------------------------------------------------
@@ -421,8 +526,15 @@ def main():
         d = api_get(account_id, token, f"/tokens/{tid}")
         return d.get("result") if d.get("success") else None
 
+    # The mint root's current source-IP restriction; a created token's IP is checked
+    # against it (None when the root cannot be read).
+    root_ips = None
+    if any((e.get("action") or {}).get("type") == "create" for e in new):
+        root = fetch_token(mint_root_id)
+        root_ips = condition_ips(root) if root else None
+
     for e in new:
-        text, _ok = judge(e, mint_root_id, fetch_token, mask_ip=dry)
+        text, _ok = judge(e, mint_root_id, fetch_token, mask_ip=dry, root_ips=root_ips)
         msgs.append(text)
 
     if dry:
