@@ -1,7 +1,7 @@
 # cf-mint-model — configuration template.
 #
 # Copy this file to `config.local.sh`, fill in the values, and `source config.local.sh`
-# before running cf-mint.py or cf-audit.sh. `config.local.sh` is gitignored.
+# before running cf-mint.py or cf-mint-watch.sh. `config.local.sh` is gitignored.
 #
 # Every value below is read from the environment by both the Python and shell scripts,
 # so there are no account identifiers hardcoded anywhere in this repo.
@@ -10,9 +10,6 @@
 
 # Your Cloudflare account id (Dashboard -> account home -> "Account ID").
 export CF_ACCOUNT_ID=""
-
-# Path to your ledger file (see ../examples/ledger-sample.yaml for the schema).
-export CF_LEDGER="./ledger.yaml"
 
 # --- Recipe-specific --------------------------------------------------------
 
@@ -29,11 +26,16 @@ export CF_MINT_ROOT_KEYCHAIN="cf-mint-root"     # scope: API Tokens:Edit only
 export CF_AUDIT_KEYCHAIN="cf-audit-readonly"    # scope: read-only (token list + audit log)
 
 # --- Notifications (optional) ----------------------------------------------
-# Webhook for audit alerts. Any endpoint that accepts a JSON body of the shape
-# {"content": "..."} works (Discord and Slack-compatible incoming webhooks do).
-# Leave empty to print alerts to stdout only.
+# Webhook for the watcher's stream. Any endpoint that accepts a JSON body of the
+# shape {"content": "..."} works (Discord and Slack-compatible incoming webhooks
+# do). cf-mint-watch.sh needs it unless DRY_RUN=1.
 export CF_NOTIFY_WEBHOOK=""
 
-# Logical id (ledger name) of the mint root, used by the audit to verify that
-# every token-create event was performed by the root and nothing else.
-export CF_MINT_ROOT_NAME="svc:cf-mint-root"
+# Token id of the mint root (the 32-hex id, not the name). The watcher decides
+# "was this created by the mint root?" by this id. Update it when the root is
+# re-issued. It is an identifier, not a secret, but it is yours: keep it in
+# config.local.sh.
+export CF_MINT_ROOT_ID=""
+
+# Where the watcher keeps what it has already posted.
+export CF_MINT_WATCH_STATE="./.cf-mint-watch.state"

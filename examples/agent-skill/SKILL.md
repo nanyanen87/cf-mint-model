@@ -5,10 +5,16 @@ description: Use whenever a new credential (token / key / password) is added. Gu
 
 # Adding a credential
 
-This is an example of wiring the mint model's discipline into an AI coding agent
+This is an example of wiring the ledger-side discipline for **standing**
+credentials into an AI coding agent
 (e.g. Claude Code / a Claude Agent SDK subagent) as a skill. It encodes the rule
 "a key that is not in the ledger must not exist" so the agent does not re-derive
 the reasoning on the spot. Adapt the paths and provider names to your setup.
+
+It does not cover short-lived leaves from the mint: those are not written to the
+ledger and are created by the minter from a recipe (see
+`docs/全体像/mint-model.md`). If a short-lived leaf is enough for the work, use
+one and issue no standing credential.
 
 Core principle: judgment lives in this skill and in your ledger's README, and is
 not re-invented per session.

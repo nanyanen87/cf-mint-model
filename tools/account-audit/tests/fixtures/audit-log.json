@@ -17,7 +17,7 @@
       "type": "user",
       "context": "dash",
       "id": "user0000000000000000000000000000",
-      "email": "someone@example.com",
+      "email": "__USER_EMAIL__",
       "ip_address": "__EGRESS_IP2__"
     }
   },
@@ -38,7 +38,7 @@
     "actor": {
       "type": "user",
       "context": "dash",
-      "email": "owner@example.com",
+      "email": "__OWNER_EMAIL__",
       "ip_address": "__EGRESS_IP2__"
     }
   }

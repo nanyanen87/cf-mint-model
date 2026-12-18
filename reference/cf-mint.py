@@ -6,18 +6,19 @@ mint root (scope: "Account API Tokens:Edit" only, held in the OS keychain) is
 used to API-mint whatever token you actually need. Cloudflare permits privilege
 escalation at token-creation time, so a narrow root can cast a broader leaf.
 
-Ordering honesty: this minter issues the token first and then prints the ledger
-row (issue-then-record), which is the reverse of the ADR's "record before issuing"
-invariant. That gap is closed by design within a day: layer-1 detection (live token
-list − ledger) flags any token that never made it into the ledger, so a forgotten
-standing entry surfaces at the next daily audit rather than never.
+Ordering honesty: in standing mode this minter issues the token first and then
+prints the ledger row (issue-then-record), which is the reverse of the "record
+before issuing" invariant. A standing token that never made it into the ledger
+is reported by the daily ledger reconcile (../tools/account-audit/).
 
 Two modes:
   standing   long-lived (default 183d), name = logical id (svc:...), recorded in
              the ledger. No IP restriction.
   ephemeral  short-lived (default 1h), name = mint:<use>:<timestamp>, pinned to
-             the current egress IP as a /32, NEVER written to the ledger (it
-             "evaporates"). The daily audit tracks it purely by name convention.
+             the current egress IP as a /32, NEVER written to the ledger.
+             cf-mint-watch.py reads its creation record from the audit log and
+             checks the token against the recipe. Expiry removes the permission,
+             not the token: it stays in the account's token list.
 
 Recipes (generic examples — adapt to your own workloads):
   r2-write          R2 read/write scoped to one or more buckets; writes S3-style
@@ -40,6 +41,11 @@ Recipes (generic examples — adapt to your own workloads):
                     Caveat: this permission cannot be scoped to a single Worker;
                     it grants create/overwrite/delete over ALL Worker scripts in
                     the account. Short TTL + IP /32 is what keeps that acceptable.
+  ai-run            A short-lived leaf (always ephemeral) whose only permission is
+                    Workers AI Write (account), to call POST /ai/run/{model}
+                    directly over REST from a local CLI for a one-off trial. No
+                    standing mode: if the use outgrows "try it", register a
+                    standing svc: token in the ledger first.
 
 Usage (after `source config.local.sh`):
   python3 cf-mint.py r2-write --bucket my-data --logical-id svc:cf-app-r2-write \
@@ -55,7 +61,7 @@ Freshly minted tokens take a few seconds to propagate.
 import argparse, datetime, hashlib, json, os, subprocess, sys, urllib.request, urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cf_mint_policy import ACCOUNT_ID, ZONE_ID_DEFAULT, PG  # noqa: E402 (shared with cf-audit.py)
+from cf_mint_policy import ACCOUNT_ID, ZONE_ID_DEFAULT, PG  # noqa: E402 (shared with cf-mint-watch.py)
 
 KEYCHAIN_SERVICE = os.environ.get("CF_MINT_ROOT_KEYCHAIN", "cf-mint-root")
 
@@ -148,7 +154,7 @@ def cmd_r2_write(args):
 
 def cmd_deploy_bootstrap(args):
     """One-shot bring-up of a new app's CF resources through a single short-lived
-    leaf (TTL<=1h, IP /32, ledger-less = evaporates).
+    leaf (TTL<=1h, IP /32, ledger-less).
 
     For CI, prefer keyless (Workers Builds / OIDC / the git integration) over
     minting any token at all; this recipe is for local / non-CI first-run use.
@@ -195,7 +201,7 @@ def cmd_deploy_bootstrap(args):
         f.write(f"export CLOUDFLARE_ACCOUNT_ID={ACCOUNT_ID}\n")
         f.write(f"export CLOUDFLARE_API_TOKEN={tok['value']}\n")
     os.chmod(env_path, 0o600)  # re-force 0600 on overwrite
-    # never print the value; ledger-less leaf, so emit only id + expiry (the detector tracks by name)
+    # never print the value; ledger-less leaf, so emit only id + expiry
     print(json.dumps({"name": name, "token_id": tok["id"], "ip": ip,
                       "expires_on": end.strftime('%Y-%m-%d %H:%M UTC'),
                       "env_out": env_path, "mode": "ephemeral"}, ensure_ascii=False))
@@ -241,6 +247,40 @@ def cmd_worker_deploy(args):
                       "env_out": env_path, "mode": "ephemeral"}, ensure_ascii=False))
 
 
+def cmd_ai_run(args):
+    """Short-lived leaf (TTL<=1h, IP /32, ledger-less) that only allows Workers AI
+    POST /ai/run/{model}. workers_ai_write only (account resource). For a one-off
+    trial or comparison of a model over REST from a local CLI (no Worker deploy or
+    binding needed). A standing mode is deliberately not offered.
+    """
+    if not (0 < args.ttl_hours <= 1):
+        sys.exit("ai-run is ephemeral-only: --ttl-hours must be in (0, 1]")
+    root = mint_root()
+    ip = current_ip()
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    name = f"mint:ai-run:{ts}"
+    acct = {f"com.cloudflare.api.account.{ACCOUNT_ID}": "*"}
+    policies = [
+        {"effect": "allow", "resources": acct,
+         "permission_groups": [{"id": PG["workers_ai_write"]}]},
+    ]
+    tok, end = create_token(root, name, policies=policies, ttl_hours=args.ttl_hours, ip=ip)
+    env_path = os.path.expanduser(args.env_out)
+    os.makedirs(os.path.dirname(env_path), exist_ok=True)
+    # raw token inside, so open at 0600 first (avoid the brief 0644 window)
+    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("# cf-mint ai-run ephemeral leaf (TTL<=1h, IP /32, ledger-less).\n")
+        f.write("# source it, call POST .../accounts/$CLOUDFLARE_ACCOUNT_ID/ai/run/{model}, then trash.\n")
+        f.write("# Workers AI Write only (no Worker deploy permission).\n")
+        f.write(f"export CLOUDFLARE_ACCOUNT_ID={ACCOUNT_ID}\n")
+        f.write(f"export CLOUDFLARE_API_TOKEN={tok['value']}\n")
+    os.chmod(env_path, 0o600)  # re-force 0600 on overwrite
+    print(json.dumps({"name": name, "token_id": tok["id"], "ip": ip,
+                      "expires_on": end.strftime('%Y-%m-%d %H:%M UTC'),
+                      "env_out": env_path, "mode": "ephemeral"}, ensure_ascii=False))
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="recipe", required=True)
@@ -268,6 +308,13 @@ def main():
     wd.add_argument("--ttl-hours", type=int, default=1,
                     help="ephemeral-only, so (0, 1] range only (default 1)")
     wd.set_defaults(func=cmd_worker_deploy)
+
+    ai = sub.add_parser("ai-run")
+    ai.add_argument("--env-out", required=True,
+                    help="where to write CLOUDFLARE_API_TOKEN etc. (0600; trash after use)")
+    ai.add_argument("--ttl-hours", type=int, default=1,
+                    help="ephemeral-only, so (0, 1] range only (default 1)")
+    ai.set_defaults(func=cmd_ai_run)
 
     args = ap.parse_args()
     args.func(args)

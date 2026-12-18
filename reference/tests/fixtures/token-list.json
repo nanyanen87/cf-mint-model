@@ -5,7 +5,7 @@
     "status": "active"
   },
   {
-    "id": "audit0000000000000000000000000cc",
+    "id": "audit000000000000000000000000000",
     "name": "svc:cf-audit-readonly",
     "status": "active"
   },
@@ -15,11 +15,11 @@
     "status": "active"
   },
   {
-    "id": "leaf11111111111111111111111111cc",
-    "name": "mint:r2-example-data:20260711T031500Z",
+    "id": "leaf0000000000000000000000000000",
+    "name": "mint:r2-example-data:20260713T000000Z",
     "status": "active",
-    "not_before": "2026-07-11T03:15:00Z",
-    "expires_on": "2026-07-11T04:15:00Z",
+    "not_before": "2026-07-13T00:00:00Z",
+    "expires_on": "2026-07-13T01:00:00Z",
     "condition": {
       "request_ip": {
         "in": ["__EGRESS_IP__/32"]
@@ -32,10 +32,15 @@
           "com.cloudflare.edge.r2.bucket.0123456789abcdef0123456789abcdef_default_example-data": "*"
         },
         "permission_groups": [
-          {"id": "bf7481a1826f439697cb59a20b22293e"},
-          {"id": "b4992e1108244f5d8bfbd5744320c2e1"}
+          {"id": "bf7481a1826f439697cb59a20b22293e", "name": "Workers R2 Storage Write"},
+          {"id": "b4992e1108244f5d8bfbd5744320c2e1", "name": "Workers R2 Storage Read"}
         ]
       }
     ]
+  },
+  {
+    "id": "rogue0000000000000000000000000cc",
+    "name": "rogue-standing-token",
+    "status": "active"
   }
 ]

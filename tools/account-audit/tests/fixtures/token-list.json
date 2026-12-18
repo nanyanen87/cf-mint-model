@@ -1,0 +1,33 @@
+[
+  {
+    "id": "aaaa0000000000000000000000000001",
+    "name": "svc:in-the-ledger",
+    "status": "active"
+  },
+  {
+    "id": "bbbb0000000000000000000000000002",
+    "name": "svc:some-forgotten-token",
+    "status": "active"
+  },
+  {
+    "id": "cccc0000000000000000000000000003",
+    "name": "short-lived-any-name",
+    "status": "active",
+    "not_before": "2026-07-13T00:00:00Z",
+    "expires_on": "2026-07-13T01:00:00Z"
+  },
+  {
+    "id": "dddd0000000000000000000000000004",
+    "name": "mint:r2-example-data:20260713T020000Z",
+    "status": "active",
+    "not_before": "2026-07-13T02:00:00Z",
+    "expires_on": "2027-07-13T02:00:00Z"
+  },
+  {
+    "id": "eeee0000000000000000000000000005",
+    "name": "issued-on-only",
+    "status": "active",
+    "issued_on": "2026-07-13T03:00:00Z",
+    "expires_on": "2026-07-13T05:00:00Z"
+  }
+]
