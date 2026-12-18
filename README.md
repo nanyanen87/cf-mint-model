@@ -1,32 +1,48 @@
 # cf-mint-model
 
-**A "mint" model for Cloudflare credentials.** No do-everything key is kept. Two
-long-lived tokens are: a *mint root* that can only create tokens, and a
-*read-only token*. For each piece of work a script uses the root to create a
-*leaf* from a fixed recipe — the permissions that work needs, dead within the
-hour, usable only from the IP it was created at — and hands it to the tool. A
-watcher reads the provider's record of every token creation and checks it against
-the recipe.
+**A "mint" model for handing Cloudflare credentials to an AI agent.** It has two
+stages, and it is both together:
+
+1. **Mint and hand over.** No do-everything key is kept. What is kept is a *mint
+   root* that can only create tokens. For each piece of work a script uses the
+   root to create a *leaf* from a fixed recipe — the permissions that kind of work
+   needs, dead within the hour, usable only from the IP it was created at — and
+   hands it to the tool.
+2. **Watch.** The root can create any key, so stage 1 alone is close to keeping a
+   do-everything key. But the root can do nothing except create and change
+   tokens, so every use of it starts there, and Cloudflare records each one. A
+   watcher reads that record with a separate *read-only token*, checks each
+   created key against the recipe, and posts it to a channel a human reads.
+
+**What it gains and what it gives up.** The agent gets a key for one kind of work,
+the record tells which work did what, and nobody has to be present. What is given
+up is simplicity: you own a script, recipes and a watcher, and have to keep them
+working. The comparison with the other ways of handing over a key is in
+[this decision](docs/決定/2026-12-18-simplicity-given-up.md).
 
 This repo holds the description of the model, the decisions behind it, and a
 reference implementation for Cloudflare.
 
 日本語:
 
-- **これは何か** — 何でもできる鍵を置かず、「鍵を作るだけの鍵」（mint root）と読むだけの鍵の
-  2 本だけを置くやり方と、その Cloudflare 向けの参照実装。作業のたびに、スクリプトが
-  その作業ごとに決めた権限で、1 時間で切れる鍵（leaf）を API で作り、道具に渡す。
-- **見張り** — 見張りは、プロバイダに残る鍵の作成記録（監査ログ）を数分おきに読み、作られた鍵の
-  名前・権限・期限・場所を、スクリプトの決めた物と照らして、人が読む場所に流す。台帳とは照らさない。
-- **代償** — 鍵が無くなるわけではない。mint root は、どんな権限の鍵でも作れる鍵として残る。
-  弱点は [全体像](docs/全体像/mint-model.md) に書いてある。
+- **これは何か** — AI エージェントに Cloudflare の鍵を渡すやり方と、その参照実装。2つの段でできていて、
+  2つ合わせて1つのやり方。
+- **1段目：作って渡す** — 何でもできる鍵は置かない。置くのは、鍵を作る事だけができる鍵（mint root）。
+  作業のたびに、スクリプトがその作業に決めた権限で、1 時間で切れる鍵（leaf）を作り、道具に渡す。
+- **2段目：見張る** — mint root はどんな権限の鍵でも作れるので、1段目だけでは、何でもできる鍵を置くのと
+  ほぼ同じ。ただ、mint root は鍵を作る事しかできないので、何をするにもまず鍵を作るしかなく、作れば
+  Cloudflare の記録に残る。見張りが、読むだけの別の鍵でその記録を読み、作られた鍵をスクリプトの決めた物と
+  照らして、人が読む場所に流す。
+- **得た物と捨てた物** — 渡す鍵は作業の分だけになり、どの作業がした事かが記録で分かり、エージェントだけで
+  進む。捨てたのは単純さで、スクリプトと見張りを自分で持って面倒を見る。ほかの渡し方と比べた表は
+  [決定](docs/決定/2026-12-18-simplicity-given-up.md) に、弱点は [全体像](docs/全体像/mint-model.md) にある。
 
 ## Where to read
 
 | Your question | Read |
 |---|---|
 | How does it work today? | [docs/全体像/mint-model.md](docs/全体像/mint-model.md) |
-| Why this way and not another? | [docs/決定/](docs/決定/) — start with [the credential tier model](docs/決定/2026-07-11-credential-tier-model.md), then the later ones by date. A later decision replaces the part of an earlier one it names. |
+| Why this way and not another? | [docs/決定/](docs/決定/) — for the trade-off against other ways of handing over a key, [what is gained and given up](docs/決定/2026-12-18-simplicity-given-up.md); for the reasoning in order, start with [the credential tier model](docs/決定/2026-07-11-credential-tier-model.md), then the later ones by date. A later decision replaces the part of an earlier one it names. |
 | What was measured, and when? | [docs/記録/](docs/記録/) |
 
 How the docs folder is divided is in [docs/README.md](docs/README.md) (Japanese).
