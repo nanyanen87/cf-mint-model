@@ -84,7 +84,9 @@ door described above.
   usable key out. A root with no restriction makes every creation CHECK.
 - A message shows each permission as one line saying what it can do, marked by
   weight: red can break the whole account, yellow can write within a fixed scope
-  or costs money, green only reads. A permission the watcher does not know is red.
+  or costs money, green only reads. Worker deploy is yellow although it reaches every Worker:
+  every deploy key carries it, and marked red it would make most messages start
+  red. A permission the watcher does not know is red.
 - An OK creation is posted as its name and its permissions only. Expiry, source
   IP and creator are left out, because any of them being off makes it CHECK. A
   CHECK message carries the reason, those actual values, and the token's state at

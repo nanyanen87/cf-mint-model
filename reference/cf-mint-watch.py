@@ -28,7 +28,8 @@ human reads. It has nothing to do with the ledger.
 - A creation that is as the recipe says is posted as its name and its
   permissions only. Each permission is one line saying what it can do, marked by
   weight: red = can break the whole account, yellow = can write within a fixed
-  scope or costs money, green = read only. A permission not in the table is red.
+  scope or costs money, green = read only. Worker deploy is yellow (every deploy
+  key carries it). A permission not in the table is red.
 - Expiry, source IP and creator are not shown for an OK creation: if any of them
   were off, the creation would be CHECK. A CHECK message shows them, with the
   reason and the token's state at re-read time.
@@ -237,7 +238,10 @@ _ORDER = {RED: 0, YELLOW: 1, GREEN: 2}
 #   yellow = can write within a fixed scope, or costs money
 #   green  = read only
 PERMISSIONS = {
-    "workers_scripts_write": (RED, "can overwrite or delete every Worker in the account"),
+    # Worker deploy is yellow: Cloudflare has no per-Worker scope, so every deploy
+    # key carries it. Marked red, most messages would start red and red would
+    # stop marking anything.
+    "workers_scripts_write": (YELLOW, "can overwrite or delete every Worker in the account"),
     "dns_write":             (RED, "can rewrite DNS records {where}"),
     "d1_write":              (RED, "can rewrite or delete D1 data"),
     "ssl_certs_write":       (RED, "can change certificate settings {where}"),
