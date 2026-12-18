@@ -143,6 +143,8 @@ def main():
     lines = w.permission_lines(odd, expected_pg={pg["id"] for pg in leaf["policies"][0]["permission_groups"]})
     assert lines[0] == w.RED + " unknown permission: Brand New Write (not in the recipe)", lines
     assert w.permission_lines(wide)[0] == w.RED + " can write to and delete from every bucket", w.permission_lines(wide)
+    #     Worker deploy is yellow (every deploy key carries it)
+    assert w.PERMISSIONS["workers_scripts_write"][0] == w.YELLOW
 
     # 5) created by something other than the mint root -> CHECK
     text, ok = w.judge(events["ev-other-create"], ROOT_ID, fetch, now=NOW)
