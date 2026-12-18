@@ -3,6 +3,27 @@
 What holds today. Why it is this way and not another is in [`../決定/`](../決定/);
 the measurements this page leans on are in [`../記録/`](../記録/).
 
+## Two stages, one model
+
+1. **Mint and hand over.** For each piece of work, a script creates a key with the
+   permissions fixed for that kind of work and hands it to the tool. The key dies
+   within the hour and works only from the IP it was created at.
+2. **Watch.** A watcher reads the provider's record of token creations and posts
+   every created key to a channel a human reads.
+
+Stage 1 alone is close to keeping a do-everything key. What stays on the machine
+is the mint root, and the root can create a key with any permission. Anything
+running on that machine that can use the root can give itself whatever it wants.
+The key handed to the agent is narrow; the key kept on the machine is not.
+
+Stage 2 is what the root's shape makes possible. The root can create and change
+tokens and do nothing else, so whoever uses it has to create or change a token
+before touching any resource. Everything enters through that one door, and the
+provider records each passage. Watching that record is watching everything the
+root is used for. It does not prevent misuse; it makes misuse visible.
+
+The model is both stages together.
+
 ## The parts
 
 | Part | What it is |
@@ -36,8 +57,8 @@ credentials need a few seconds; see also "A second deployment" below.
 
 ## What the watcher does
 
-The mint rests on two things: a token can be constrained when it is created, and
-the provider keeps a record of the creation. The watcher watches that record.
+The watcher is stage 2: it watches the provider's record of token events, the one
+door described above.
 
 - It asks the audit log for the token events only: `product=tokens`, every action
   type except reads. Event types it does not know are posted too. It does not read
@@ -80,6 +101,37 @@ to check it against is the recipe.
 Two shapes in live responses differ from Cloudflare's write schema and API docs,
 and the watcher reads the live shapes
 ([measured 2026-07-13](../記録/2026-07-13-read-shapes-differ-from-docs.md)).
+
+## What the human reads
+
+Nothing per piece of work. The work does not wait for a person: the script creates
+the key, and the posts are read afterwards, in a batch.
+
+Every post has the same form: the key's name, then one line per permission,
+coloured by weight. A leaf's name carries the use it was created for
+(`mint:<recipe>:<timestamp>`), so the reader's question is whether that use, with
+those permissions, fits the work that was asked for at that time. A key that can
+change DNS, appearing while only a Worker deploy was asked for, is what this
+shows. What the reader looks at is which keys were created, not what the agent
+did.
+
+The watcher does not answer that question. Its OK says only that the root created
+the key and that the key is as a recipe says.
+
+## What you own to run it
+
+- **The mint root**: a place to keep it, and re-issuing it before it expires.
+- **The minter and the recipes**: a recipe is written, and revised, for each kind
+  of work.
+- **The watcher**: somewhere to run it every 5 minutes, the read-only token it
+  reads with, and the channel it posts to. It needs only the read-only token, so
+  it does not have to run on the machine that holds the root.
+
+This is the model's cost. Keeping a do-everything key means owning one key and no
+moving parts. Here there are two keys, two scripts and a schedule, and each of
+them can be wrong in ways ordinary use does not show. How this compares with
+other ways of handing a key to an agent, and why the cost was accepted, is in
+[the 2026-12-18 decision](../決定/2026-12-18-simplicity-given-up.md).
 
 ## What is not part of the mint
 
@@ -135,8 +187,11 @@ implementation (bash, not published). What it has that the reference here does n
 ## Known weaknesses
 
 - The root is still a crown. Whoever holds it can create a token with any
-  permission. The mitigations are the keychain, the expiry, the watcher, and the
-  IP restriction on the root.
+  permission. The IP restriction on the root stops a leaked value from being used
+  elsewhere; use on the machine itself is not prevented, only made visible by the
+  watcher. The keychain and the expiry narrow who can use it and for how long.
+- The model is more machinery than any of the ways it replaces (see "What you own
+  to run it").
 - Some recipes cannot be narrow. `worker-deploy` can create, overwrite and delete
   every Worker script in the account, because Cloudflare has no per-Worker scope.
 - The watcher sees only what the read-only token can read. An Account-owned token
